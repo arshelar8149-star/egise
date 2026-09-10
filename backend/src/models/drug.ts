@@ -1,0 +1,45 @@
+import { InferSchemaType, Schema, model } from "mongoose";
+
+const sourceIdentifierSchema = new Schema(
+  {
+    sourceName: { type: String, required: true, trim: true },
+    identifier: { type: String, required: true, trim: true },
+    sourceVersion: { type: String, trim: true },
+    sourceUrl: { type: String, trim: true },
+  },
+  { _id: false },
+);
+
+const sourceMetadataSchema = new Schema(
+  {
+    sourceName: { type: String, required: true, trim: true },
+    sourceVersion: { type: String, trim: true },
+    retrievedAt: { type: Date, required: true },
+    sourceLastUpdatedAt: { type: Date },
+  },
+  { _id: false },
+);
+
+const drugSchema = new Schema(
+  {
+    displayName: { type: String, required: true, trim: true },
+    normalizedName: { type: String, required: true, trim: true, lowercase: true },
+    genericName: { type: String, trim: true },
+    brandNames: { type: [String], default: [] },
+    synonyms: { type: [String], default: [] },
+    rxNormCui: { type: String, trim: true },
+    sourceIdentifiers: { type: [sourceIdentifierSchema], default: [] },
+    sourceMetadata: { type: [sourceMetadataSchema], default: [] },
+    isActive: { type: Boolean },
+  },
+  { timestamps: true },
+);
+
+drugSchema.index({ rxNormCui: 1 }, { unique: true, sparse: true });
+drugSchema.index({ normalizedName: 1 });
+drugSchema.index({ displayName: "text", genericName: "text", synonyms: "text" });
+drugSchema.index({ "sourceIdentifiers.sourceName": 1, "sourceIdentifiers.identifier": 1 });
+
+export type Drug = InferSchemaType<typeof drugSchema>;
+
+export const DrugModel = model("Drug", drugSchema);
