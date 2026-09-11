@@ -10,7 +10,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const port = Number(process.env.BACKEND_PORT ?? 3000);
+const port = Number(process.env.PORT) || Number(process.env.BACKEND_PORT) || 3000;
 
 app.get("/health", (_request, response) => {
   response.json({ status: "ok", service: "backend" });
