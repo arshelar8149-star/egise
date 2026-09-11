@@ -25,6 +25,7 @@ drugRouter.get("/search", async (request, response) => {
     return response.json(medications);
   } catch (error) {
     console.error("Drug search failed:", error);
+
     return response.status(500).json({
       message: "Unable to search medications.",
     });

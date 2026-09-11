@@ -1,11 +1,14 @@
+import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import { connectToDatabase } from "./database.js";
 import drugRouter from "./routes/drugRoutes.js";
+import interactionRouter from "./routes/interactionRoutes.js";
 
 const app = express();
 
 app.use(cors());
+app.use(express.json());
 
 const port = Number(process.env.BACKEND_PORT ?? 3000);
 
@@ -14,6 +17,7 @@ app.get("/health", (_request, response) => {
 });
 
 app.use("/api/drugs", drugRouter);
+app.use("/api/interactions", interactionRouter);
 
 async function startServer(): Promise<void> {
   try {

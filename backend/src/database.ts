@@ -9,7 +9,11 @@ export async function connectToDatabase(): Promise<void> {
 
   try {
     await mongoose.connect(mongoUri);
+
     console.info("Connected to MongoDB.");
+    console.info(
+      `MongoDB database: ${mongoose.connection.db?.databaseName}`,
+    );
   } catch (error) {
     console.error("Failed to connect to MongoDB.", error);
     throw error;

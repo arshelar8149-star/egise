@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 type Medication = {
   name: string;
@@ -13,6 +13,56 @@ type DrugSearchResult = {
   rxNormCui: string;
 };
 
+type InteractionResult = {
+  firstRxNormCui: string;
+  secondRxNormCui: string;
+  eventCount: number;
+  conditionCount: number;
+  maxPrr: number;
+  maxReportingFrequency: number;
+  sourceName: string;
+  sourceVersion: string;
+};
+
+type RiskLevel = "High" | "Moderate" | "Lower";
+
+function getRiskLevel(interaction: InteractionResult): RiskLevel {
+  if (interaction.maxPrr >= 10 || interaction.eventCount >= 500) {
+    return "High";
+  }
+
+  if (interaction.maxPrr >= 3 || interaction.eventCount >= 100) {
+    return "Moderate";
+  }
+
+  return "Lower";
+}
+
+type ClinicalSource = {
+  sourceName: string;
+  sourceVersion: string;
+  sourceUrl: string;
+  sourceSection: string;
+  retrievedAt: string;
+};
+
+type ClinicalInteractionExplanation = {
+  firstIngredientRxNormCui: string;
+  secondIngredientRxNormCui: string;
+  whatMayHappen: string;
+  whyItMatters: string;
+  whatToWatchFor: string[];
+  recommendedAction: string;
+  clinicalSource: ClinicalSource;
+};
+
+type PairResult = {
+  firstMedicationRxNormCui: string;
+  secondMedicationRxNormCui: string;
+  interaction?: InteractionResult;
+  clinicalExplanation?: ClinicalInteractionExplanation;
+};
+
 const backendApiUrl = "http://localhost:3000";
 
 export default function App() {
@@ -23,6 +73,13 @@ export default function App() {
   );
   const [showResults, setShowResults] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [interactionResults, setInteractionResults] = useState<
+    InteractionResult[]
+  >([]);
+  const [pairResults, setPairResults] = useState<PairResult[]>([]);
+  const [isCheckingInteractions, setIsCheckingInteractions] = useState(false);
+  const [interactionError, setInteractionError] = useState("");
+  const [hasCompletedAnalysis, setHasCompletedAnalysis] = useState(false);
 
   useEffect(() => {
     const search = searchText.trim();
@@ -80,6 +137,10 @@ export default function App() {
     setSearchText("");
     setSearchResults([]);
     setShowResults(false);
+    setInteractionResults([]);
+    setPairResults([]);
+    setInteractionError("");
+    setHasCompletedAnalysis(false);
   }
 
   function removeMedication(medicationName: string) {
@@ -87,6 +148,64 @@ export default function App() {
       current.filter((medication) => medication.name !== medicationName),
     );
     setShowResults(false);
+    setInteractionResults([]);
+    setPairResults([]);
+    setHasCompletedAnalysis(false);
+    setInteractionError("");
+  }
+
+  async function checkPolypharmacy() {
+    if (selectedMedications.length < 2) {
+      return;
+    }
+
+    try {
+      setIsCheckingInteractions(true);
+      setInteractionError("");
+      setShowResults(true);
+      setInteractionResults([]);
+      setPairResults([]);
+      setHasCompletedAnalysis(false);
+
+      const response = await fetch(
+        `${backendApiUrl}/api/interactions/check`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            rxNormCuis: selectedMedications.map(
+              (medication) => medication.rxNormCui,
+            ),
+          }),
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error("Interaction check failed.");
+      }
+
+      const data: {
+        selectedScdIds: string[];
+        ingredientIds: string[];
+        checkedPairs: number;
+        interactions: InteractionResult[];
+        clinicalExplanations?: ClinicalInteractionExplanation[];
+        pairResults?: PairResult[];
+      } = await response.json();
+
+      setInteractionResults(data.interactions);
+      setPairResults(data.pairResults ?? []);
+      setHasCompletedAnalysis(true);
+    } catch (error) {
+      console.error("Interaction check failed:", error);
+      setInteractionError(
+        "Unable to check interactions. Please make sure the backend is running.",
+      );
+    } finally {
+      setIsCheckingInteractions(false);
+    }
   }
 
   const medicationCount = selectedMedications.length;
@@ -109,6 +228,36 @@ export default function App() {
         second: selectedMedications[secondIndex],
       });
     }
+  }
+
+  function findInteractionForPair(
+    first: Medication,
+    second: Medication,
+  ): InteractionResult | undefined {
+    const pairResult = pairResults.find(
+      (pair) =>
+        (pair.firstMedicationRxNormCui === first.rxNormCui &&
+          pair.secondMedicationRxNormCui === second.rxNormCui) ||
+        (pair.firstMedicationRxNormCui === second.rxNormCui &&
+          pair.secondMedicationRxNormCui === first.rxNormCui),
+    );
+
+    return pairResult?.interaction;
+  }
+
+  function findClinicalExplanationForPair(
+    first: Medication,
+    second: Medication,
+  ): ClinicalInteractionExplanation | undefined {
+    const pairResult = pairResults.find(
+      (pair) =>
+        (pair.firstMedicationRxNormCui === first.rxNormCui &&
+          pair.secondMedicationRxNormCui === second.rxNormCui) ||
+        (pair.firstMedicationRxNormCui === second.rxNormCui &&
+          pair.secondMedicationRxNormCui === first.rxNormCui),
+    );
+
+    return pairResult?.clinicalExplanation;
   }
 
   return (
@@ -244,8 +393,15 @@ export default function App() {
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm text-slate-500">Analysis Status</p>
-            <p className="mt-2 text-lg font-semibold text-amber-600">
-              Prototype
+
+            <p
+              className={`mt-2 text-lg font-semibold ${
+                hasCompletedAnalysis
+                  ? "text-green-600"
+                  : "text-amber-600"
+              }`}
+            >
+              {hasCompletedAnalysis ? "Completed" : "Ready"}
             </p>
           </div>
         </section>
@@ -254,19 +410,34 @@ export default function App() {
           <h2 className="text-xl font-semibold">Polypharmacy Analysis</h2>
 
           <p className="mt-2 text-sm leading-6 text-slate-500">
-            The system generates every unique medication pair for analysis.
+            The system generates every unique medication pair and checks them
+            against the TWOSIDES evidence database.
           </p>
 
           <button
             type="button"
-            onClick={() => setShowResults(true)}
-            disabled={medicationCount < 2}
+            onClick={checkPolypharmacy}
+            disabled={medicationCount < 2 || isCheckingInteractions}
             className="mt-5 w-full rounded-xl bg-slate-900 px-5 py-3 font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {medicationCount < 2
               ? "Add at Least 2 Medications"
-              : "Check Polypharmacy"}
+              : isCheckingInteractions
+                ? "Checking Interactions..."
+                : "Check Polypharmacy"}
           </button>
+
+          {interactionError && (
+            <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4">
+              <p className="text-sm font-semibold text-red-800">
+                Interaction Check Failed
+              </p>
+
+              <p className="mt-1 text-sm text-red-700">
+                {interactionError}
+              </p>
+            </div>
+          )}
 
           {showResults && medicationCount >= 2 && (
             <div className="mt-6">
@@ -279,48 +450,299 @@ export default function App() {
                   {medicationCount} medications produced{" "}
                   {medicationPairs.length} unique pairs.
                 </p>
+
+                {!isCheckingInteractions && (
+                  <p className="mt-1 text-sm text-blue-700">
+                    {interactionResults.length} pair
+                    {interactionResults.length === 1 ? "" : "s"} matched
+                    TWOSIDES evidence.
+                  </p>
+                )}
               </div>
 
               <div className="mt-5">
                 <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                   <h3 className="font-semibold">Medication Pairs</h3>
 
-                  <span className="w-fit rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
-                    Demo Results
+                  <span className="w-fit rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
+                    TWOSIDES Results
                   </span>
                 </div>
 
-                <div className="mt-4 space-y-3">
-                  {medicationPairs.map((pair) => (
-                    <div
-                      key={`${pair.first.rxNormCui}-${pair.second.rxNormCui}`}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-4"
-                    >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <p className="font-semibold">
-                            {pair.first.name}{" "}
-                            <span className="text-slate-400">↔</span>{" "}
-                            {pair.second.name}
-                          </p>
+                <div className="mb-4 mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm font-semibold text-slate-800">
+                    How to interpret results
+                  </p>
 
-                          <p className="mt-1 text-sm text-slate-500">
-                            RxNorm {pair.first.rxNormCui} ×{" "}
-                            {pair.second.rxNormCui}
-                          </p>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    A Pharmacovigilance Signal indicates that the TWOSIDES
+                    database identified an observed reporting signal. It does
+                    not by itself confirm that the medications cause a
+                    clinical interaction. Evidence-backed clinical explanations
+                    are shown only when a verified clinical source is available.
+                  </p>
+                </div>
+
+                <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+                  <p className="text-sm font-semibold text-slate-800">
+                    Risk Priority Legend
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <span className="rounded-lg bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
+                      High-priority signal
+                    </span>
+
+                    <span className="rounded-lg bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
+                      Moderate-priority signal
+                    </span>
+
+                    <span className="rounded-lg bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-700">
+                      Lower-priority signal
+                    </span>
+
+                    <span className="rounded-lg bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">
+                      No Matching Evidence
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-xs leading-5 text-slate-500">
+                    Priority reflects the strength of the available TWOSIDES
+                    reporting signal and is not a clinical severity
+                    classification.
+                  </p>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  {medicationPairs.map((pair) => {
+                    const interaction = findInteractionForPair(
+                      pair.first,
+                      pair.second,
+                    );
+
+                    const clinicalExplanation =
+                      findClinicalExplanationForPair(
+                        pair.first,
+                        pair.second,
+                      );
+
+                    return (
+                      <div
+                        key={`${pair.first.rxNormCui}-${pair.second.rxNormCui}`}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                      >
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <p className="font-semibold">
+                              {pair.first.name}{" "}
+                              <span className="text-slate-400">↔</span>{" "}
+                              {pair.second.name}
+                            </p>
+
+                            <p className="mt-1 text-sm text-slate-500">
+                              RxNorm {pair.first.rxNormCui} ×{" "}
+                              {pair.second.rxNormCui}
+                            </p>
+                          </div>
+
+                          <span
+                            className={`w-fit rounded-lg px-3 py-1 text-xs font-semibold ${
+                              interaction
+                                ? "bg-red-100 text-red-700"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {interaction
+                              ? "Pharmacovigilance Signal"
+                              : "No Matching Evidence"}
+                          </span>
                         </div>
 
-                        <span className="w-fit rounded-lg bg-slate-200 px-3 py-1 text-xs font-medium text-slate-600">
-                          Pending Verification
-                        </span>
-                      </div>
+                        {interaction ? (
+                          <>
+                            <div className="mb-4 mt-4">
+                              <span
+                                className={`inline-flex rounded-lg px-3 py-1 text-xs font-semibold ${
+                                  getRiskLevel(interaction) === "High"
+                                    ? "bg-red-100 text-red-700"
+                                    : getRiskLevel(interaction) === "Moderate"
+                                      ? "bg-orange-100 text-orange-700"
+                                      : "bg-yellow-100 text-yellow-700"
+                                }`}
+                              >
+                                {getRiskLevel(interaction)}-priority signal
+                              </span>
+                            </div>
 
-                      <p className="mt-3 text-sm leading-5 text-slate-500">
-                        Clinical interaction information will be connected
-                        from verified medical sources.
-                      </p>
-                    </div>
-                  ))}
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                                <p className="text-xs text-slate-500">
+                                  Reported Events
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold">
+                                  {interaction.eventCount.toLocaleString()}
+                                </p>
+                              </div>
+
+                              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                                <p className="text-xs text-slate-500">
+                                  Conditions
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold">
+                                  {interaction.conditionCount.toLocaleString()}
+                                </p>
+                              </div>
+
+                              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                                <p className="text-xs text-slate-500">
+                                  Max PRR
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold">
+                                  {interaction.maxPrr}
+                                </p>
+                              </div>
+
+                              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                                <p className="text-xs text-slate-500">
+                                  Max Reporting Frequency
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold">
+                                  {interaction.maxReportingFrequency}
+                                </p>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="mt-3 text-sm leading-5 text-slate-500">
+                            No matching TWOSIDES pair-level evidence was found
+                            for this medication pair.
+                          </p>
+                        )}
+
+                        {interaction && (
+                          <p className="mt-3 text-xs text-slate-400">
+                            Evidence source: {interaction.sourceName} (
+                            {interaction.sourceVersion})
+                          </p>
+                        )}
+
+                        {interaction && !clinicalExplanation && (
+                          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                            <p className="text-sm font-semibold text-amber-900">
+                              Clinical explanation unavailable
+                            </p>
+
+                            <p className="mt-1 text-sm leading-6 text-amber-800">
+                              No pair-specific clinical-source explanation has
+                              been verified for this medication combination.
+                              The TWOSIDES result is a pharmacovigilance signal
+                              and should not be interpreted as a confirmed
+                              clinical interaction.
+                            </p>
+                          </div>
+                        )}
+
+                        {clinicalExplanation && (
+                          <div className="mt-5 rounded-xl border border-blue-200 bg-white p-5">
+                            <div className="flex items-center justify-between gap-3">
+                              <h4 className="font-semibold text-blue-900">
+                                Clinical Explanation
+                              </h4>
+
+                              <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                                Evidence-backed
+                              </span>
+                            </div>
+
+                            <div className="mt-4 space-y-4">
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                  What may happen
+                                </p>
+
+                                <p className="mt-1 text-sm leading-6 text-slate-600">
+                                  {clinicalExplanation.whatMayHappen}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                  Why it matters
+                                </p>
+
+                                <p className="mt-1 text-sm leading-6 text-slate-600">
+                                  {clinicalExplanation.whyItMatters}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                  What to watch for
+                                </p>
+
+                                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6 text-slate-600">
+                                  {clinicalExplanation.whatToWatchFor.map(
+                                    (item, index) => (
+                                      <li key={index}>{item}</li>
+                                    ),
+                                  )}
+                                </ul>
+                              </div>
+
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                  What to do
+                                </p>
+
+                                <p className="mt-1 text-sm leading-6 text-slate-600">
+                                  {clinicalExplanation.recommendedAction}
+                                </p>
+                              </div>
+
+                              <div className="border-t border-slate-100 pt-4">
+                                <p className="text-sm font-semibold text-slate-800">
+                                  Clinical Evidence
+                                </p>
+
+                                <p className="mt-1 text-sm text-slate-600">
+                                  {clinicalExplanation.clinicalSource.sourceName}{" "}
+                                  •{" "}
+                                  {
+                                    clinicalExplanation.clinicalSource
+                                      .sourceVersion
+                                  }
+                                </p>
+
+                                <p className="mt-1 text-sm text-slate-500">
+                                  Section:{" "}
+                                  {
+                                    clinicalExplanation.clinicalSource
+                                      .sourceSection
+                                  }
+                                </p>
+
+                                <a
+                                  href={
+                                    clinicalExplanation.clinicalSource
+                                      .sourceUrl
+                                  }
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800"
+                                >
+                                  View clinical source →
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -329,9 +751,9 @@ export default function App() {
 
         <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
           <p className="text-center text-xs leading-5 text-amber-800">
-            Prototype interface only. Interaction results are not currently
-            being presented as clinical advice. Verified medical data sources
-            will be connected in the next stage.
+            Prototype interface only. TWOSIDES results represent
+            pharmacovigilance evidence signals and are not clinical advice.
+            Clinical interpretation requires appropriate medical review.
           </p>
         </div>
 

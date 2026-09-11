@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import mongoose from "mongoose";
+import mongoose, { AnyBulkWriteOperation } from "mongoose";
 import { DrugModel } from "../models/drug.js";
 import { connectToDatabase } from "../database.js";
 
@@ -12,12 +12,29 @@ const rxNormFilePath = path.join(
   "RXNCONSO.RRF",
 );
 
+type RxNormDrug = {
+  displayName: string;
+  normalizedName: string;
+  genericName: string;
+  rxNormCui: string;
+  sourceIdentifiers: {
+    sourceName: string;
+    identifier: string;
+    sourceVersion: string;
+  }[];
+  sourceMetadata: {
+    sourceName: string;
+    sourceVersion: string;
+    retrievedAt: Date;
+  }[];
+};
+
 async function importRxNorm() {
   await connectToDatabase();
 
   const fileContent = fs.readFileSync(rxNormFilePath, "utf-8");
 
-  const drugs = fileContent
+  const drugs: RxNormDrug[] = fileContent
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => line.split("|"))
@@ -50,16 +67,17 @@ async function importRxNorm() {
     return;
   }
 
-  await DrugModel.bulkWrite(
-    drugs.map((drug) => ({
+  const operations: AnyBulkWriteOperation<RxNormDrug>[] = drugs.map(
+    (drug) => ({
       updateOne: {
         filter: { rxNormCui: drug.rxNormCui },
         update: { $set: drug },
         upsert: true,
       },
-    })),
-    { ordered: false },
+    }),
   );
+
+  await DrugModel.bulkWrite(operations, { ordered: false });
 
   console.log(`Imported ${drugs.length} RxNorm medications.`);
 }
