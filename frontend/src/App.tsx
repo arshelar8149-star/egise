@@ -63,7 +63,7 @@ type PairResult = {
   clinicalExplanation?: ClinicalInteractionExplanation;
 };
 
-const backendApiUrl = "http://localhost:3000";
+const backendApiUrl = "https://drug-interaction-platform-iuew.onrender.com";
 
 export default function App() {
   const [searchText, setSearchText] = useState("");
