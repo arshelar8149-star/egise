@@ -1,0 +1,75 @@
+import { Schema, model } from "mongoose";
+
+export type RxNormDrugIngredient = {
+  drugRxNormCui: string;
+  ingredientRxNormCui: string;
+  drugName: string;
+  ingredientName: string;
+  mappingMethod: "unique_ingredient_containment";
+  sourceName: string;
+  sourceVersion: string;
+  isActive: boolean;
+};
+
+const rxNormDrugIngredientSchema =
+  new Schema<RxNormDrugIngredient>(
+    {
+      drugRxNormCui: {
+        type: String,
+        required: true,
+        index: true,
+      },
+      ingredientRxNormCui: {
+        type: String,
+        required: true,
+        index: true,
+      },
+      drugName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      ingredientName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      mappingMethod: {
+        type: String,
+        enum: ["unique_ingredient_containment"],
+        required: true,
+      },
+      sourceName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      sourceVersion: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      isActive: {
+        type: Boolean,
+        default: true,
+        index: true,
+      },
+    },
+    { timestamps: true },
+  );
+
+rxNormDrugIngredientSchema.index(
+  {
+    drugRxNormCui: 1,
+    ingredientRxNormCui: 1,
+  },
+  {
+    unique: true,
+  },
+);
+
+export const RxNormDrugIngredientModel =
+  model<RxNormDrugIngredient>(
+    "RxNormDrugIngredient",
+    rxNormDrugIngredientSchema,
+  );

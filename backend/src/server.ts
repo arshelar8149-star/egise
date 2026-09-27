@@ -10,10 +10,16 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const port = Number(process.env.PORT) || Number(process.env.BACKEND_PORT) || 3000;
+const port =
+  Number(process.env.PORT) ||
+  Number(process.env.BACKEND_PORT) ||
+  3000;
 
 app.get("/health", (_request, response) => {
-  response.json({ status: "ok", service: "backend" });
+  response.json({
+    status: "ok",
+    service: "backend",
+  });
 });
 
 app.use("/api/drugs", drugRouter);
@@ -24,13 +30,16 @@ async function startServer(): Promise<void> {
     await connectToDatabase();
 
     app.listen(port, () => {
-      console.info(`Backend service listening on port ${port}`);
+      console.info(
+        `Backend service listening on port ${port}`,
+      );
     });
   } catch (error) {
     console.error(
       "Backend could not start because a MongoDB connection was not established.",
       error,
     );
+
     process.exitCode = 1;
   }
 }

@@ -1,19 +1,17 @@
 import os
 
-from fastapi import FastAPI
 import uvicorn
+from fastapi import FastAPI
 
-app = FastAPI(title="Drug Interaction Platform AI Service")
+app = FastAPI(title="EGISE AI Service")
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    """Report whether the AI service is running."""
-    return {"status": "ok", "service": "ai-service"}
+    return {"status": "ok", "service": "egise-ai-service"}
 
 
 def main() -> None:
-    """Start the FastAPI application with the configured local port."""
     port = int(os.environ.get("AI_SERVICE_PORT", "8000"))
     uvicorn.run(app, host="0.0.0.0", port=port)
 

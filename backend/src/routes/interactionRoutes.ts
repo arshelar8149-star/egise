@@ -1,33 +1,11 @@
-import fs from "node:fs";
-import path from "node:path";
 import { Router } from "express";
+
 import { DrugPairSummaryModel } from "../models/drugPairSummary.js";
 import { ClinicalInteractionExplanationModel } from "../models/clinicalInteractionExplanation.js";
+import { RxNormDrugIngredientModel } from "../models/rxNormDrugIngredient.js";
+import { DDInterInteractionModel } from "../models/ddinterInteraction.js";
 
 const interactionRouter = Router();
-
-const mappingFilePath = path.resolve(
-  process.cwd(),
-  "data",
-  "rxnorm_complete_scd_to_ingredient_mapping.json",
-);
-
-const auiToCuiPath = path.resolve(
-  process.cwd(),
-  "data",
-  "aui_to_cui.json",
-);
-
-type ScdToIngredientMapping = Record<string, string[]>;
-type AuiToCuiMapping = Record<string, string>;
-
-const scdToIngredientMapping: ScdToIngredientMapping = JSON.parse(
-  fs.readFileSync(mappingFilePath, "utf-8"),
-);
-
-const auiToCui: AuiToCuiMapping = JSON.parse(
-  fs.readFileSync(auiToCuiPath, "utf-8"),
-);
 
 type CheckInteractionsRequest = {
   rxNormCuis: string[];
@@ -38,57 +16,168 @@ type InteractionPair = {
   secondRxNormCui: string;
 };
 
+type DDInterRecord = {
+  _id: unknown;
+  ddinterIdA: string;
+  drugA: string;
+  ddinterIdB: string;
+  drugB: string;
+  level: "Minor" | "Moderate" | "Major" | "Unknown";
+  sourceName: string;
+  sourceVersion: string;
+  isActive: boolean;
+};
+
+function sortPair(
+  first: string,
+  second: string,
+): [string, string] {
+  return Number(first) <= Number(second)
+    ? [first, second]
+    : [second, first];
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(
+    /[.*+?^${}()|[\]\\]/g,
+    "\\$&",
+  );
+}
+
+/**
+ * Normalize medication/ingredient names so that small formatting
+ * differences do not prevent an exact DDInter pair match.
+ */
+function normalizeName(value: string): string {
+  return value
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Create a deterministic unordered pair key.
+ *
+ * Example:
+ * Naltrexone + Abacavir
+ * Abacavir + Naltrexone
+ *
+ * Both produce the same key.
+ */
+function createNamePairKey(
+  first: string,
+  second: string,
+): string {
+  const normalizedFirst = normalizeName(first);
+  const normalizedSecond = normalizeName(second);
+
+  return [normalizedFirst, normalizedSecond]
+    .sort()
+    .join("|||");
+}
+
 interactionRouter.post("/check", async (request, response) => {
   try {
-    const body = request.body as CheckInteractionsRequest;
+    const body =
+      request.body as CheckInteractionsRequest;
 
-    if (!Array.isArray(body.rxNormCuis) || body.rxNormCuis.length < 2) {
+    if (
+      !Array.isArray(body.rxNormCuis) ||
+      body.rxNormCuis.length < 2
+    ) {
       return response.status(400).json({
-        message: "At least two RxNorm CUI values are required.",
+        message:
+          "At least two RxNorm CUI values are required.",
       });
     }
 
     const selectedScdIds = [
       ...new Set(
         body.rxNormCuis
-          .map((rxNormCui) => String(rxNormCui).trim())
+          .map((rxNormCui) =>
+            String(rxNormCui).trim(),
+          )
           .filter(Boolean),
       ),
     ];
 
-    const medicationIngredients = new Map<string, string[]>();
+    if (selectedScdIds.length < 2) {
+      return response.status(400).json({
+        message:
+          "At least two unique RxNorm CUI values are required.",
+      });
+    }
+
+    /*
+     * =====================================================
+     * 1. RxNorm medication → ingredient mapping
+     * =====================================================
+     */
+
+    const mappings =
+      await RxNormDrugIngredientModel.find({
+        drugRxNormCui: {
+          $in: selectedScdIds,
+        },
+        isActive: true,
+      })
+        .select(
+          "drugRxNormCui ingredientRxNormCui drugName ingredientName mappingMethod sourceName sourceVersion isActive",
+        )
+        .lean();
+
+    const medicationIngredients =
+      new Map<string, string[]>();
+
+    for (const rxNormCui of selectedScdIds) {
+      medicationIngredients.set(
+        rxNormCui,
+        [],
+      );
+    }
+
+    for (const mapping of mappings) {
+      const ingredients =
+        medicationIngredients.get(
+          mapping.drugRxNormCui,
+        );
+
+      if (!ingredients) {
+        continue;
+      }
+
+      if (
+        !ingredients.includes(
+          mapping.ingredientRxNormCui,
+        )
+      ) {
+        ingredients.push(
+          mapping.ingredientRxNormCui,
+        );
+      }
+    }
+
     const ingredientIds = new Set<string>();
 
-    for (const storedRxNormId of selectedScdIds) {
-      const actualCui = auiToCui[storedRxNormId] ?? storedRxNormId;
-
-      const mappedIngredients =
-        scdToIngredientMapping[actualCui] ?? [];
-
-      medicationIngredients.set(
-        storedRxNormId,
-        mappedIngredients,
-      );
-
-      for (const ingredientId of mappedIngredients) {
+    for (const ingredients of medicationIngredients.values()) {
+      for (const ingredientId of ingredients) {
         ingredientIds.add(ingredientId);
       }
     }
 
-    const uniqueIngredientIds = [...ingredientIds];
+    const uniqueIngredientIds = [
+      ...ingredientIds,
+    ];
 
-    if (uniqueIngredientIds.length < 2) {
-      return response.json({
-        selectedScdIds,
-        ingredientIds: uniqueIngredientIds,
-        checkedPairs: 0,
-        interactions: [],
-        clinicalExplanations: [],
-        pairResults: [],
-      });
-    }
+    /*
+     * =====================================================
+     * 2. Generate ingredient pairs
+     * =====================================================
+     */
 
-    const interactionPairs: InteractionPair[] = [];
+    const interactionPairs: InteractionPair[] =
+      [];
 
     for (
       let firstIndex = 0;
@@ -100,13 +189,13 @@ interactionRouter.post("/check", async (request, response) => {
         secondIndex < uniqueIngredientIds.length;
         secondIndex++
       ) {
-        const first = uniqueIngredientIds[firstIndex];
-        const second = uniqueIngredientIds[secondIndex];
-
-        const [firstRxNormCui, secondRxNormCui] =
-          Number(first) <= Number(second)
-            ? [first, second]
-            : [second, first];
+        const [
+          firstRxNormCui,
+          secondRxNormCui,
+        ] = sortPair(
+          uniqueIngredientIds[firstIndex],
+          uniqueIngredientIds[secondIndex],
+        );
 
         interactionPairs.push({
           firstRxNormCui,
@@ -115,26 +204,179 @@ interactionRouter.post("/check", async (request, response) => {
       }
     }
 
-    const interactions = await DrugPairSummaryModel.find({
-      $or: interactionPairs,
-    })
-      .select("-__v")
-      .lean();
+    /*
+     * =====================================================
+     * 3. TWOSIDES evidence
+     * =====================================================
+     */
+
+    const interactions =
+      interactionPairs.length > 0
+        ? await DrugPairSummaryModel.find({
+            $or: interactionPairs,
+          })
+            .select("-__v")
+            .lean()
+        : [];
+
+    /*
+     * =====================================================
+     * 4. Clinical explanations
+     * =====================================================
+     */
 
     const clinicalExplanations =
-      await ClinicalInteractionExplanationModel.find({
-        $or: interactionPairs.map((pair) => ({
-          firstIngredientRxNormCui: pair.firstRxNormCui,
-          secondIngredientRxNormCui: pair.secondRxNormCui,
-        })),
-      })
-        .select("-__v")
-        .lean();
+      interactionPairs.length > 0
+        ? await ClinicalInteractionExplanationModel.find({
+            $or: interactionPairs.map(
+              (pair) => ({
+                firstIngredientRxNormCui:
+                  pair.firstRxNormCui,
+                secondIngredientRxNormCui:
+                  pair.secondRxNormCui,
+              }),
+            ),
+          })
+            .select("-__v")
+            .lean()
+        : [];
+
+    /*
+     * =====================================================
+     * 5. Resolve ingredient names
+     * =====================================================
+     */
+
+    const ingredientDocuments =
+      uniqueIngredientIds.length > 0
+        ? await RxNormDrugIngredientModel.find({
+            ingredientRxNormCui: {
+              $in: uniqueIngredientIds,
+            },
+            isActive: true,
+          })
+            .select(
+              "ingredientRxNormCui ingredientName",
+            )
+            .lean()
+        : [];
+
+    const ingredientNames =
+      new Map<string, string>();
+
+    for (const document of ingredientDocuments) {
+      if (
+        !ingredientNames.has(
+          document.ingredientRxNormCui,
+        )
+      ) {
+        ingredientNames.set(
+          document.ingredientRxNormCui,
+          document.ingredientName,
+        );
+      }
+    }
+
+    /*
+     * =====================================================
+     * 6. DDInter lookup
+     * =====================================================
+     */
+
+    const ddinterInteractions: DDInterRecord[] =
+      [];
+
+    for (const pair of interactionPairs) {
+      const firstName =
+        ingredientNames.get(
+          pair.firstRxNormCui,
+        );
+
+      const secondName =
+        ingredientNames.get(
+          pair.secondRxNormCui,
+        );
+
+      if (!firstName || !secondName) {
+        continue;
+      }
+
+      const escapedFirstName =
+        escapeRegex(firstName);
+
+      const escapedSecondName =
+        escapeRegex(secondName);
+
+      const ddinter =
+        await DDInterInteractionModel.findOne({
+          $or: [
+            {
+              drugA: {
+                $regex: `^${escapedFirstName}$`,
+                $options: "i",
+              },
+              drugB: {
+                $regex: `^${escapedSecondName}$`,
+                $options: "i",
+              },
+            },
+            {
+              drugA: {
+                $regex: `^${escapedSecondName}$`,
+                $options: "i",
+              },
+              drugB: {
+                $regex: `^${escapedFirstName}$`,
+                $options: "i",
+              },
+            },
+          ],
+          isActive: true,
+        })
+          .lean<DDInterRecord | null>();
+
+      if (!ddinter) {
+        continue;
+      }
+
+      ddinterInteractions.push(
+        ddinter,
+      );
+    }
+
+    /*
+     * Build a deterministic DDInter lookup map.
+     */
+
+    const ddinterByPairKey =
+      new Map<string, DDInterRecord>();
+
+    for (const ddinter of ddinterInteractions) {
+      const pairKey =
+        createNamePairKey(
+          ddinter.drugA,
+          ddinter.drugB,
+        );
+
+      ddinterByPairKey.set(
+        pairKey,
+        ddinter,
+      );
+    }
+
+    /*
+     * =====================================================
+     * 7. Build medication-level results
+     * =====================================================
+     */
 
     const pairResults: Array<{
       firstMedicationRxNormCui: string;
       secondMedicationRxNormCui: string;
+      firstMedicationIngredients: string[];
+      secondMedicationIngredients: string[];
       interaction?: (typeof interactions)[number];
+      ddinterInteraction?: DDInterRecord;
       clinicalExplanation?: (typeof clinicalExplanations)[number];
     }> = [];
 
@@ -148,91 +390,173 @@ interactionRouter.post("/check", async (request, response) => {
         secondIndex < selectedScdIds.length;
         secondIndex++
       ) {
-        const firstMedication = selectedScdIds[firstIndex];
-        const secondMedication = selectedScdIds[secondIndex];
+        const firstMedication =
+          selectedScdIds[firstIndex];
+
+        const secondMedication =
+          selectedScdIds[secondIndex];
 
         const firstIngredients =
-          medicationIngredients.get(firstMedication) ?? [];
+          medicationIngredients.get(
+            firstMedication,
+          ) ?? [];
 
         const secondIngredients =
-          medicationIngredients.get(secondMedication) ?? [];
+          medicationIngredients.get(
+            secondMedication,
+          ) ?? [];
 
         let matchingInteraction:
           | (typeof interactions)[number]
           | undefined;
 
-        for (const firstIngredient of firstIngredients) {
-          for (const secondIngredient of secondIngredients) {
-            const [firstRxNormCui, secondRxNormCui] =
-              Number(firstIngredient) <= Number(secondIngredient)
-                ? [firstIngredient, secondIngredient]
-                : [secondIngredient, firstIngredient];
-
-            matchingInteraction = interactions.find(
-              (interaction) =>
-                interaction.firstRxNormCui === firstRxNormCui &&
-                interaction.secondRxNormCui === secondRxNormCui,
-            );
-
-            if (matchingInteraction) {
-              break;
-            }
-          }
-
-          if (matchingInteraction) {
-            break;
-          }
-        }
+        let matchingDDInter:
+          | DDInterRecord
+          | undefined;
 
         let matchingClinicalExplanation:
           | (typeof clinicalExplanations)[number]
           | undefined;
 
+        /*
+         * Check every ingredient combination belonging
+         * to this medication pair.
+         */
+
         for (const firstIngredient of firstIngredients) {
           for (const secondIngredient of secondIngredients) {
-            const [firstRxNormCui, secondRxNormCui] =
-              Number(firstIngredient) <= Number(secondIngredient)
-                ? [firstIngredient, secondIngredient]
-                : [secondIngredient, firstIngredient];
-
-            matchingClinicalExplanation = clinicalExplanations.find(
-              (explanation) =>
-                explanation.firstIngredientRxNormCui === firstRxNormCui &&
-                explanation.secondIngredientRxNormCui === secondRxNormCui,
+            const [
+              firstIngredientCui,
+              secondIngredientCui,
+            ] = sortPair(
+              firstIngredient,
+              secondIngredient,
             );
 
-            if (matchingClinicalExplanation) {
-              break;
-            }
-          }
+            /*
+             * TWOSIDES
+             */
 
-          if (matchingClinicalExplanation) {
-            break;
+            if (!matchingInteraction) {
+              matchingInteraction =
+                interactions.find(
+                  (interaction) =>
+                    interaction.firstRxNormCui ===
+                      firstIngredientCui &&
+                    interaction.secondRxNormCui ===
+                      secondIngredientCui,
+                );
+            }
+
+            /*
+             * Clinical explanation
+             */
+
+            if (!matchingClinicalExplanation) {
+              matchingClinicalExplanation =
+                clinicalExplanations.find(
+                  (explanation) =>
+                    explanation.firstIngredientRxNormCui ===
+                      firstIngredientCui &&
+                    explanation.secondIngredientRxNormCui ===
+                      secondIngredientCui,
+                );
+            }
+
+            /*
+             * DDInter
+             *
+             * Match using the same normalized,
+             * unordered name-pair key used above.
+             */
+
+            if (!matchingDDInter) {
+              const firstName =
+                ingredientNames.get(
+                  firstIngredientCui,
+                );
+
+              const secondName =
+                ingredientNames.get(
+                  secondIngredientCui,
+                );
+
+              if (
+                firstName &&
+                secondName
+              ) {
+                const pairKey =
+                  createNamePairKey(
+                    firstName,
+                    secondName,
+                  );
+
+                matchingDDInter =
+                  ddinterByPairKey.get(
+                    pairKey,
+                  );
+              }
+            }
           }
         }
 
         pairResults.push({
-          firstMedicationRxNormCui: firstMedication,
-          secondMedicationRxNormCui: secondMedication,
-          interaction: matchingInteraction,
-          clinicalExplanation: matchingClinicalExplanation,
+          firstMedicationRxNormCui:
+            firstMedication,
+
+          secondMedicationRxNormCui:
+            secondMedication,
+
+          firstMedicationIngredients:
+            firstIngredients,
+
+          secondMedicationIngredients:
+            secondIngredients,
+
+          interaction:
+            matchingInteraction,
+
+          ddinterInteraction:
+            matchingDDInter,
+
+          clinicalExplanation:
+            matchingClinicalExplanation,
         });
       }
     }
 
+    /*
+     * =====================================================
+     * 8. Return response
+     * =====================================================
+     */
+
     return response.json({
       selectedScdIds,
-      ingredientIds: uniqueIngredientIds,
-      checkedPairs: interactionPairs.length,
+
+      ingredientIds:
+        uniqueIngredientIds,
+
+      checkedPairs:
+        interactionPairs.length,
+
       interactions,
+
+      ddinterInteractions,
+
       clinicalExplanations,
+
       pairResults,
     });
   } catch (error) {
-    console.error("Interaction check failed:", error);
+    console.error(
+      "Interaction check failed:",
+      error,
+    );
 
     return response.status(500).json({
-      message: "Unable to check drug interactions.",
+      message:
+        "Unable to check drug interactions.",
     });
   }
 });
