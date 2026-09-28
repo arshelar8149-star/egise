@@ -1,0 +1,145 @@
+import type { Medication } from "../../types";
+
+type MedicationTrayProps = {
+  selectedMedications: Medication[];
+  onRemoveMedication: (rxNormCui: string) => void;
+  onClearAll: () => void;
+};
+
+export default function MedicationTray({
+  selectedMedications,
+  onRemoveMedication,
+  onClearAll,
+}: MedicationTrayProps) {
+  const count = selectedMedications.length;
+  const pairCount = (count * (count - 1)) / 2;
+
+  return (
+    <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm sm:p-6">
+      {/* Top Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--egise-border)] pb-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-base font-bold text-[var(--egise-text)]">
+              Selected Medication Regimen
+            </h3>
+
+            <span className="rounded-full bg-[var(--egise-primary-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
+              {count} {count === 1 ? "medication" : "medications"}
+            </span>
+          </div>
+
+          <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)]">
+            {count >= 2
+              ? `Generates ${pairCount} unique pairwise combinatorial analyses (n(n-1)/2).`
+              : "Select at least 2 medications from RxNorm to analyze pairwise interactions."}
+          </p>
+        </div>
+
+        {count > 0 && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] ring-1 ring-[var(--egise-border)] transition hover:bg-rose-50 hover:text-rose-600 hover:ring-rose-200 dark:hover:bg-rose-950/30 dark:hover:text-rose-300 dark:hover:ring-rose-900/60"
+          >
+            Clear Tray
+          </button>
+        )}
+      </div>
+
+      {/* Selected Items List */}
+      {count > 0 ? (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {selectedMedications.map((medication, idx) => (
+            <div
+              key={medication.rxNormCui}
+              className="group relative flex flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 transition hover:border-[var(--egise-border-strong)] hover:bg-[var(--egise-card-hover)] hover:shadow-sm"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[10px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
+                    {idx + 1}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onRemoveMedication(medication.rxNormCui)
+                    }
+                    className="rounded-md p-1 text-[var(--egise-text-muted)] transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                    title={`Remove ${medication.name}`}
+                    aria-label={`Remove ${medication.name}`}
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M6 18L18 6M6 6l12 12"
+                      />
+                    </svg>
+                  </button>
+                </div>
+
+                <h4 className="mt-2 text-sm font-semibold leading-snug text-[var(--egise-text)] transition group-hover:text-[var(--egise-primary)]">
+                  {medication.name}
+                </h4>
+
+                {medication.genericName && (
+                  <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
+                    Generic:{" "}
+                    <span className="text-[var(--egise-text)]">
+                      {medication.genericName}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between border-t border-[var(--egise-border)] pt-2.5 text-[11px]">
+                <span className="text-[var(--egise-text-muted)]">
+                  RxNorm CUI:
+                </span>
+
+                <span className="font-mono font-medium text-[var(--egise-primary)]">
+                  {medication.rxNormCui}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="my-6 rounded-xl border border-dashed border-[var(--egise-border-strong)] bg-[var(--egise-background)] p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/15">
+            <svg
+              className="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
+              />
+            </svg>
+          </div>
+
+          <p className="mt-3 text-sm font-semibold text-[var(--egise-text)]">
+            Medication Tray is Empty
+          </p>
+
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--egise-text-secondary)]">
+            Use the search box above to add medications from the RxNorm
+            database.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

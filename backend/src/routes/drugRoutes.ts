@@ -32,4 +32,44 @@ drugRouter.get("/search", async (request, response) => {
   }
 });
 
+drugRouter.get("/:rxNormCui", async (request, response) => {
+  try {
+    const rxNormCui = String(request.params.rxNormCui ?? "").trim();
+
+    if (!rxNormCui) {
+      return response.status(400).json({
+        message: "RxNorm CUI is required.",
+      });
+    }
+
+    const medication = await DrugModel.findOne({
+      rxNormCui,
+    }).lean();
+
+    if (!medication) {
+      return response.status(404).json({
+        message:
+          "Medication was not found in the indexed EGISE RxNorm data.",
+      });
+    }
+
+    return response.json({
+      displayName: medication.displayName,
+      genericName: medication.genericName,
+      brandNames: medication.brandNames ?? [],
+      synonyms: medication.synonyms ?? [],
+      rxNormCui: medication.rxNormCui,
+      sourceIdentifiers: medication.sourceIdentifiers ?? [],
+      sourceMetadata: medication.sourceMetadata ?? [],
+      isActive: medication.isActive,
+    });
+  } catch (error) {
+    console.error("Drug details lookup failed:", error);
+
+    return response.status(500).json({
+      message: "Unable to retrieve medication information.",
+    });
+  }
+});
+
 export default drugRouter;

@@ -23,13 +23,24 @@ const sourceMetadataSchema = new Schema(
 const drugSchema = new Schema(
   {
     displayName: { type: String, required: true, trim: true },
-    normalizedName: { type: String, required: true, trim: true, lowercase: true },
+    normalizedName: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+    },
     genericName: { type: String, trim: true },
     brandNames: { type: [String], default: [] },
     synonyms: { type: [String], default: [] },
     rxNormCui: { type: String, trim: true },
-    sourceIdentifiers: { type: [sourceIdentifierSchema], default: [] },
-    sourceMetadata: { type: [sourceMetadataSchema], default: [] },
+    sourceIdentifiers: {
+      type: [sourceIdentifierSchema],
+      default: [],
+    },
+    sourceMetadata: {
+      type: [sourceMetadataSchema],
+      default: [],
+    },
     isActive: { type: Boolean },
   },
   { timestamps: true },
@@ -37,8 +48,15 @@ const drugSchema = new Schema(
 
 drugSchema.index({ rxNormCui: 1 }, { unique: true, sparse: true });
 drugSchema.index({ normalizedName: 1 });
-drugSchema.index({ displayName: "text", genericName: "text", synonyms: "text" });
-drugSchema.index({ "sourceIdentifiers.sourceName": 1, "sourceIdentifiers.identifier": 1 });
+drugSchema.index({
+  displayName: "text",
+  genericName: "text",
+  synonyms: "text",
+});
+drugSchema.index({
+  "sourceIdentifiers.sourceName": 1,
+  "sourceIdentifiers.identifier": 1,
+});
 
 export type Drug = InferSchemaType<typeof drugSchema>;
 
