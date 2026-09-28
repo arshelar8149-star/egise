@@ -76,7 +76,7 @@ export default function InteractionDetailsModal({
   /*
    * IMPORTANT:
    * These answers are intentionally derived only from evidence
-   * already returned by the EGISE backend.
+   * already returned by the AEGIS backend.
    *
    * We do NOT invent mechanisms, symptoms, monitoring requirements,
    * patient-specific advice, or interaction types.
@@ -123,9 +123,9 @@ export default function InteractionDetailsModal({
     {
       question: "1. Is there an interaction?",
       answer: hasInteractionEvidence
-        ? "Yes. EGISE found supporting evidence for this medication pair in the currently indexed evidence sources."
-        : "No supported interaction evidence was found in the currently indexed EGISE sources. This does not prove that no interaction exists.",
-      source: sourceParts.join(" • ") || "EGISE indexed evidence",
+        ? "Yes. AEGIS found supporting evidence for this medication pair in the currently indexed evidence sources."
+        : "No supported interaction evidence was found in the currently indexed AEGIS sources. This does not prove that no interaction exists.",
+      source: sourceParts.join(" • ") || "AEGIS indexed evidence",
       tone: hasInteractionEvidence ? "warning" : "default",
     },
     {
@@ -172,13 +172,13 @@ export default function InteractionDetailsModal({
       question: "6. What type of interaction is it?",
       answer: NOT_ESTABLISHED,
       source:
-        "No interaction mechanism/type field is currently provided by the indexed EGISE evidence.",
+        "No interaction mechanism/type field is currently provided by the indexed AEGIS evidence.",
     },
     {
       question: "7. What should be monitored?",
       answer: NOT_ESTABLISHED,
       source:
-        "No pair-specific monitoring requirement is currently provided by the indexed EGISE evidence.",
+        "No pair-specific monitoring requirement is currently provided by the indexed AEGIS evidence.",
     },
     {
       question: "8. What should the user do?",
@@ -204,7 +204,7 @@ export default function InteractionDetailsModal({
       question: "10. Does the patient's situation matter?",
       answer: NOT_ESTABLISHED,
       source:
-        "No patient-specific population or clinical-context information is currently provided by the indexed EGISE evidence.",
+        "No patient-specific population or clinical-context information is currently provided by the indexed AEGIS evidence.",
     },
   ];
 
@@ -318,7 +318,7 @@ export default function InteractionDetailsModal({
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-muted)]">
               Each answer is generated from evidence currently available to
-              EGISE. Information that is not established in the indexed
+              AEGIS. Information that is not established in the indexed
               evidence is explicitly marked as not established.
             </p>
           </div>
@@ -392,7 +392,7 @@ export default function InteractionDetailsModal({
             <p className="mt-3 text-[11px] leading-5 text-[var(--egise-text-muted)]">
               DDInter classification is displayed as source-derived
               interaction evidence. It is not an independent clinical
-              judgment by EGISE.
+              judgment by AEGIS.
             </p>
           </section>
         )}
@@ -505,7 +505,7 @@ export default function InteractionDetailsModal({
           <strong className="text-[var(--egise-primary)]">
             Important:
           </strong>{" "}
-          EGISE presents information from indexed drug-interaction and
+          AEGIS presents information from indexed drug-interaction and
           pharmacovigilance sources. It does not replace professional medical
           advice, diagnosis, or treatment decisions.
         </div>

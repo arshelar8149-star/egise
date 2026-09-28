@@ -101,14 +101,14 @@ export default function ReportPage({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xl font-black tracking-tight text-white print:text-black">
-                  EGISE PLATFORM
+                  AEGIS PLATFORM
                 </span>
                 <span className="rounded bg-cyan-950 px-2 py-0.5 text-[10px] font-bold text-cyan-400 uppercase ring-1 ring-cyan-800 print:text-blue-800 print:bg-blue-50 print:ring-blue-300">
                   Polypharmacy Dossier
                 </span>
               </div>
               <p className="text-xs text-slate-400 print:text-slate-600 mt-1">
-                Enhanced Graph Interaction & Safety Engine • Research Decision-Support
+                AEGIS • Research Decision-Support
               </p>
             </div>
 
@@ -255,7 +255,7 @@ export default function ReportPage({
         <div className="border-t border-slate-800 pt-6 text-[11px] text-slate-400 print:border-slate-300 print:text-slate-600 leading-relaxed space-y-2">
           <p className="font-bold text-slate-300 print:text-black">Institutional Research Disclaimer:</p>
           <p>
-            This document is automatically compiled by the EGISE Drug Interaction & Polypharmacy Platform for academic
+            This document is automatically compiled by the AEGIS Drug Interaction & Polypharmacy Platform for academic
             research and clinical decision-support. Information is synthesized from NIH RxNorm, DDInter, and TWOSIDES
             databases. Pharmacovigilance signals reflect reporting registries and do not establish clinical causality.
             This report does not constitute a prescription, clinical diagnosis, or replacement for evaluation by a qualified medical professional.

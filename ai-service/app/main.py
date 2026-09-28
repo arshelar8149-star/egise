@@ -3,7 +3,7 @@ import os
 import uvicorn
 from fastapi import FastAPI
 
-app = FastAPI(title="EGISE AI Service")
+app = FastAPI(title="AEGIS AI Service")
 
 
 @app.get("/health")

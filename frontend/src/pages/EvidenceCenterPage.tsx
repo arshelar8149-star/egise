@@ -12,11 +12,11 @@ export default function EvidenceCenterPage() {
         </div>
 
         <h1 className="mt-1 text-2xl font-black text-[var(--egise-text)] sm:text-3xl">
-          EGISE Evidence Center
+          AEGIS Evidence Center
         </h1>
 
         <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-          EGISE integrates multiple distinct medical ontologies and
+          AEGIS integrates multiple distinct medical ontologies and
           pharmacological data assets. To maintain scientific integrity and
           clinical safety, each data source is maintained with strict
           ontological separation. Below is an overview of the data pipelines
@@ -147,7 +147,7 @@ export default function EvidenceCenterPage() {
 
           <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/20 dark:text-slate-300">
             <span className="font-semibold text-[var(--egise-primary)]">
-              EGISE Implementation:
+              AEGIS Implementation:
             </span>
 
             <p>
@@ -273,7 +273,7 @@ export default function EvidenceCenterPage() {
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
             To make statistical signals and curated categories actionable for
-            clinical researchers, EGISE indexes structured explanatory guides
+            clinical researchers, AEGIS indexes structured explanatory guides
             linked directly to primary sources.
           </p>
 

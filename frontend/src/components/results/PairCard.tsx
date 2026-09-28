@@ -212,7 +212,7 @@ export default function PairCard({
             <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
               <p className="text-xs leading-5 text-[var(--egise-text-secondary)]">
                 No supported interaction evidence was found in the currently
-                indexed EGISE sources for this pair.
+                indexed AEGIS sources for this pair.
               </p>
 
               <p className="mt-2 text-[10px] leading-4 text-[var(--egise-text-muted)]">

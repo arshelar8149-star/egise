@@ -49,7 +49,7 @@ drugRouter.get("/:rxNormCui", async (request, response) => {
     if (!medication) {
       return response.status(404).json({
         message:
-          "Medication was not found in the indexed EGISE RxNorm data.",
+          "Medication was not found in the indexed AEGIS RxNorm data.",
       });
     }
 

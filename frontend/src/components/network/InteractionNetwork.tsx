@@ -200,7 +200,7 @@ export default function InteractionNetwork({
 
             <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--egise-text-secondary)]">
               Each node represents a selected medication. Edges are drawn
-              only when the currently indexed EGISE evidence supports a
+              only when the currently indexed AEGIS evidence supports a
               relationship between two medications.
             </p>
           </div>

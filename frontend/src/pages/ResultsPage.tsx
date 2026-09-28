@@ -50,7 +50,7 @@ export default function ResultsPage({
    *
    * Important:
    * "NONE" means that no supported DDInter or TWOSIDES evidence
-   * was returned by the currently indexed EGISE sources.
+   * was returned by the currently indexed AEGIS sources.
    *
    * It does NOT mean that an interaction is clinically impossible.
    */
@@ -124,7 +124,7 @@ export default function ResultsPage({
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--egise-text-secondary)]">
-              Evidence from the currently indexed EGISE sources was evaluated
+              Evidence from the currently indexed AEGIS sources was evaluated
               across {medicationCount} medications and {pairCount} unique drug
               pairs.
             </p>
@@ -332,7 +332,7 @@ export default function ResultsPage({
                   evidence. A TWOSIDES PV Signal represents a statistical
                   pharmacovigilance signal. A pair without either source means
                   that no supported evidence was found in the currently
-                  indexed EGISE sources.
+                  indexed AEGIS sources.
                 </p>
               </div>
             </div>
@@ -436,7 +436,7 @@ export default function ResultsPage({
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
               These are the RxNorm concepts selected for this analysis and the
-              ingredient mappings used by EGISE when evaluating interaction
+              ingredient mappings used by AEGIS when evaluating interaction
               evidence.
             </p>
           </div>

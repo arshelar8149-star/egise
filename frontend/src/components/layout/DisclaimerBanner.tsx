@@ -70,7 +70,7 @@ export default function DisclaimerBanner({
 
           {/* Introduction */}
           <p>
-            EGISE provides research-oriented polypharmacy analysis synthesized
+            AEGIS provides research-oriented polypharmacy analysis synthesized
             from NIH RxNorm ontologies, curated peer-reviewed DDI databases
             (DDInter), and statistical adverse event pharmacovigilance data
             (TWOSIDES).

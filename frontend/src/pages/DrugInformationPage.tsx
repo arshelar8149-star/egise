@@ -11,7 +11,7 @@ type DrugInformationPageProps = {
   initialRxNormCui?: string;
 };
 
-const NOT_AVAILABLE = "Not available in the indexed EGISE data.";
+const NOT_AVAILABLE = "Not available in the indexed AEGIS data.";
 
 export default function DrugInformationPage({
   initialRxNormCui,
@@ -89,7 +89,7 @@ export default function DrugInformationPage({
 
       if (medications.length === 0) {
         setError(
-          "No matching medication was found in the indexed EGISE data.",
+          "No matching medication was found in the indexed AEGIS data.",
         );
       }
     } catch (searchError: unknown) {
@@ -149,7 +149,7 @@ export default function DrugInformationPage({
         </h1>
 
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--egise-text-secondary)]">
-          Search the indexed EGISE medication data and review the RxNorm
+          Search the indexed AEGIS medication data and review the RxNorm
           identifiers and source information available for a medication.
         </p>
       </div>
@@ -296,7 +296,7 @@ export default function DrugInformationPage({
             <p className="mt-3 text-sm leading-6 text-[var(--egise-text-secondary)]">
               Therapeutic classification is{" "}
               <span className="font-semibold text-[var(--egise-text)]">
-                not available in the current indexed EGISE drug record
+                not available in the current indexed AEGIS drug record
               </span>
               . No classification has been inferred.
             </p>

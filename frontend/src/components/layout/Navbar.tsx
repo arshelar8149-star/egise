@@ -1,4 +1,5 @@
 import { useState } from "react";
+
 import type { ActiveView, Medication } from "../../types";
 
 type NavbarProps = {
@@ -59,31 +60,24 @@ export default function Navbar({
           type="button"
           onClick={() => handleSelect("home")}
           className="flex cursor-pointer items-center gap-3 text-left select-none"
-          aria-label="Go to EGISE home"
+          aria-label="Go to AEGIS home"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--egise-primary)] text-white shadow-sm dark:text-slate-950">
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
-              />
-            </svg>
+          {/* Actual AEGIS Logo */}
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-[var(--egise-border)]">
+            <img
+              src="/egise-logo.png"
+              alt="AEGIS"
+              className="h-14 w-14 max-w-none object-contain"
+            />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-lg font-bold tracking-tight text-[var(--egise-text)]">
-                EGISE
+                AEGIS
               </span>
 
-              <span className="hidden rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-teal-700 uppercase sm:inline-flex dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300">
+              <span className="hidden rounded border border-[var(--egise-primary)]/30 bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--egise-primary)] uppercase sm:inline-flex">
                 Clinical Research
               </span>
             </div>
@@ -108,16 +102,16 @@ export default function Navbar({
                 disabled={!isClickable}
                 className={`relative flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
                   isActive
-                    ? "bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300"
+                    ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
                     : isClickable
-                      ? "text-[var(--egise-text-secondary)] hover:bg-slate-100 hover:text-[var(--egise-text)] dark:hover:bg-slate-800"
-                      : "cursor-not-allowed text-slate-400 opacity-60 dark:text-slate-600"
+                      ? "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
+                      : "cursor-not-allowed text-[var(--egise-text-muted)] opacity-60"
                 }`}
               >
                 <span>{item.label}</span>
 
                 {typeof item.badge === "number" && (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-100 px-1 text-[10px] font-bold text-teal-700 dark:bg-teal-900 dark:text-teal-300">
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] px-1 text-[10px] font-bold text-[var(--egise-primary)]">
                     {item.badge}
                   </span>
                 )}
@@ -132,7 +126,7 @@ export default function Navbar({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--egise-border)] text-[var(--egise-text-secondary)] transition-colors hover:bg-slate-100 hover:text-[var(--egise-text)] dark:hover:bg-slate-800"
+            className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--egise-border)] text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
             aria-label={
               theme === "light"
                 ? "Switch to dark mode"
@@ -200,13 +194,13 @@ export default function Navbar({
           </button>
         </div>
 
-        {/* Mobile menu button */}
+        {/* Mobile menu controls */}
         <div className="flex items-center gap-1 xl:hidden">
           {/* Mobile theme toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="rounded-md p-2 text-[var(--egise-text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
             aria-label={
               theme === "light"
                 ? "Switch to dark mode"
@@ -245,10 +239,11 @@ export default function Navbar({
             )}
           </button>
 
+          {/* Mobile menu button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="rounded-md p-2 text-[var(--egise-text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
@@ -301,16 +296,16 @@ export default function Navbar({
                   disabled={!isClickable}
                   className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-semibold transition-colors ${
                     isActive
-                      ? "bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300"
+                      ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
                       : isClickable
-                        ? "text-[var(--egise-text-secondary)] hover:bg-slate-100 hover:text-[var(--egise-text)] dark:hover:bg-slate-800"
-                        : "cursor-not-allowed text-slate-400 dark:text-slate-600"
+                        ? "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
+                        : "cursor-not-allowed text-[var(--egise-text-muted)] opacity-60"
                   }`}
                 >
                   <span>{item.label}</span>
 
                   {typeof item.badge === "number" && (
-                    <span className="rounded-full bg-teal-100 px-2 py-0.5 text-xs font-bold text-teal-700 dark:bg-teal-900 dark:text-teal-300">
+                    <span className="rounded-full bg-[var(--egise-primary-soft)] px-2 py-0.5 text-xs font-bold text-[var(--egise-primary)]">
                       {item.badge}
                     </span>
                   )}

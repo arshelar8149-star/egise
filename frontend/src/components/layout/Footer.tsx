@@ -29,12 +29,12 @@ export default function Footer({ onNavigate }: FooterProps) {
               </div>
 
               <span className="text-base font-extrabold tracking-tight text-[var(--egise-text)]">
-                EGISE Platform
+                AEGIS Platform
               </span>
             </div>
 
             <p className="max-w-md text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-              Enhanced Graph Interaction & Safety Engine. An academic and
+              AEGIS. An academic and
               clinical decision-support tool bridging National Library of
               Medicine RxNorm ontologies, DDInter clinical DDI
               classifications, and TWOSIDES pharmacovigilance adverse event
@@ -138,7 +138,7 @@ export default function Footer({ onNavigate }: FooterProps) {
 
         <div className="mt-10 flex flex-col items-center justify-between border-t border-[var(--egise-border)] pt-6 text-[11px] text-[var(--egise-text-muted)] sm:flex-row">
           <p>
-            © {new Date().getFullYear()} EGISE Research Platform.
+            © {new Date().getFullYear()} AEGIS Research Platform.
             Non-commercial scientific decision-support.
           </p>
 

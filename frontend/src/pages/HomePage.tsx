@@ -62,7 +62,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
               {/* Description */}
               <p className="mt-6 max-w-2xl text-sm leading-7 text-[var(--egise-text-secondary)] sm:text-base">
-                EGISE evaluates multi-drug regimens using normalized RxNorm
+                AEGIS evaluates multi-drug regimens using normalized RxNorm
                 medication concepts and evidence from DDInter and TWOSIDES.
                 Results clearly separate curated interaction classifications
                 from pharmacovigilance signals.
@@ -179,7 +179,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </h2>
 
           <p className="mt-3 text-sm leading-6 text-[var(--egise-text-secondary)]">
-            EGISE separates medication normalization, curated interaction
+            AEGIS separates medication normalization, curated interaction
             evidence, and pharmacovigilance signals so that each finding can be
             interpreted in its appropriate context.
           </p>

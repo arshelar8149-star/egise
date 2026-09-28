@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * EGISE Theme System
+ * AEGIS Theme System
  *
  * Light mode is the default.
  * Dark mode is activated by adding the "dark" class to <html>.
@@ -12,15 +12,20 @@
 :root {
   color-scheme: light;
 
-  --egise-background: #f5f8fa;
-  --egise-card: #ffffff;
-  --egise-border: #e2e8f0;
+  /* Warm Clinical UI */
+  --egise-background: #faf9f6;
+  --egise-card: #fff9ed;
+  --egise-card-hover: #fff4d9;
+  --egise-border: #eadfc7;
+  --egise-border-strong: #ddcfb0;
 
   /* Medical Blue */
   --egise-primary: #2563a6;
+  --egise-primary-soft: #eef5fb;
   --egise-secondary: #0369a1;
 
-  --egise-text: #0f172a;
+  /* Text */
+  --egise-text: #172033;
   --egise-text-secondary: #475569;
   --egise-text-muted: #64748b;
 }
@@ -28,14 +33,19 @@
 html.dark {
   color-scheme: dark;
 
+  /* Dark Clinical UI */
   --egise-background: #0f172a;
   --egise-card: #172033;
+  --egise-card-hover: #1d2940;
   --egise-border: #273449;
+  --egise-border-strong: #34445d;
 
   /* Medical Blue - dark mode */
   --egise-primary: #60a5fa;
+  --egise-primary-soft: #172d46;
   --egise-secondary: #38bdf8;
 
+  /* Text */
   --egise-text: #f8fafc;
   --egise-text-secondary: #cbd5e1;
   --egise-text-muted: #94a3b8;
@@ -88,6 +98,36 @@ select {
 :focus-visible {
   outline: 2px solid var(--egise-primary);
   outline-offset: 2px;
+}
+
+/*
+ * AEGIS card utility.
+ *
+ * Light mode:
+ *   Warm cream card with a soft beige border.
+ *
+ * Dark mode:
+ *   Dark blue-gray card.
+ *
+ * Existing components can use:
+ *   bg-[var(--egise-card)]
+ *   hover:bg-[var(--egise-card-hover)]
+ *   border-[var(--egise-border)]
+ */
+.egise-card {
+  background-color: var(--egise-card);
+  border-color: var(--egise-border);
+  color: var(--egise-text);
+
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.egise-card:hover {
+  background-color: var(--egise-card-hover);
 }
 
 /*
