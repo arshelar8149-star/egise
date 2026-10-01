@@ -20,8 +20,7 @@ export default function InteractionMatrix({
   if (medications.length < 2) {
     return (
       <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8 text-center text-sm text-[var(--egise-text-secondary)]">
-        Add at least 2 medications to visualize the $N \times N$
-        polypharmacy interaction matrix.
+        Add at least 2 medications to view the medication interaction matrix.
       </div>
     );
   }
@@ -33,13 +32,13 @@ export default function InteractionMatrix({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-base font-bold text-[var(--egise-text)]">
-              Combinatorial Interaction Matrix (N × N)
+              Medication Interaction Matrix
             </h3>
 
             <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
-              Interactive pairwise mapping across all{" "}
-              {medications.length} active regimen medications. Click any cell
-              to inspect evidence breakdown.
+              Compare each of the {medications.length} selected medications
+              with the others. Select a cell to view the evidence for that
+              pair.
             </p>
           </div>
 
@@ -177,12 +176,11 @@ export default function InteractionMatrix({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--egise-border)] bg-[var(--egise-background)] px-5 py-3 text-[11px] text-[var(--egise-text-muted)]">
         <span>
-          Click any cell to examine clinical breakdown and primary literature
-          links.
+          Select a cell to view the evidence and source links for that pair.
         </span>
 
         <span>
-          Diagonal elements (—) represent self-interaction exclusions.
+          Diagonal cells (—) compare a medication with itself.
         </span>
       </div>
     </div>

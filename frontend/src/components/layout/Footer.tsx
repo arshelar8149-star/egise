@@ -34,16 +34,8 @@ export default function Footer({ onNavigate }: FooterProps) {
             </div>
 
             <p className="max-w-md text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-              AEGIS. An academic and
-              clinical decision-support tool bridging National Library of
-              Medicine RxNorm ontologies, DDInter clinical DDI
-              classifications, and TWOSIDES pharmacovigilance adverse event
-              signals.
-            </p>
-
-            <p className="text-[11px] text-[var(--egise-text-muted)]">
-              Engineered with Express, TypeScript, Mongoose, React, Vite, and
-              Tailwind CSS.
+              AEGIS is a research-oriented platform for exploring drug
+              interaction and polypharmacy evidence.
             </p>
           </div>
 
@@ -100,7 +92,7 @@ export default function Footer({ onNavigate }: FooterProps) {
                   onClick={() => onNavigate("about")}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
-                  About Architecture
+                  About AEGIS
                 </button>
               </li>
             </ul>
@@ -139,7 +131,7 @@ export default function Footer({ onNavigate }: FooterProps) {
         <div className="mt-10 flex flex-col items-center justify-between border-t border-[var(--egise-border)] pt-6 text-[11px] text-[var(--egise-text-muted)] sm:flex-row">
           <p>
             © {new Date().getFullYear()} AEGIS Research Platform.
-            Non-commercial scientific decision-support.
+            Research-oriented platform for drug interaction and polypharmacy education.
           </p>
 
           <p className="mt-2 sm:mt-0">

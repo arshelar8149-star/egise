@@ -136,8 +136,8 @@ export default function PairCard({
               </div>
 
               <p className="mt-2 text-xs leading-5 text-[var(--egise-text-secondary)]">
-                DDInter reports a {ddinter.level.toLowerCase()} interaction
-                classification for this pair.
+                DDInter classifies this pair as a {ddinter.level.toLowerCase()}
+                interaction.
               </p>
             </div>
           )}
@@ -189,8 +189,8 @@ export default function PairCard({
               </div>
 
               <p className="mt-3 text-[10px] leading-4 text-[var(--egise-text-secondary)]">
-                A pharmacovigilance signal does not by itself establish
-                causality.
+                This safety signal alone does not prove that one medication
+                caused the event.
               </p>
             </div>
           )}
@@ -211,8 +211,8 @@ export default function PairCard({
           {!hasAnyEvidence && (
             <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
               <p className="text-xs leading-5 text-[var(--egise-text-secondary)]">
-                No supported interaction evidence was found in the currently
-                indexed AEGIS sources for this pair.
+                No supported interaction evidence was found for this pair in
+                the currently indexed AEGIS sources.
               </p>
 
               <p className="mt-2 text-[10px] leading-4 text-[var(--egise-text-muted)]">

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchDrugs } from "../../api/client";
+import DosageFormVisual from "../common/DosageFormVisual";
+import { parseRxNormConcept } from "../../lib/rxNormParser";
 import type { DrugSearchResult, Medication } from "../../types";
 
 type MedicationSearchProps = {
@@ -28,6 +30,7 @@ export default function MedicationSearch({
       setResults([]);
       setIsSearching(false);
       setSearchError(null);
+      setIsOpen(false);
       return;
     }
 
@@ -51,6 +54,7 @@ export default function MedicationSearch({
           "Medication search temporarily unavailable. Please try again.",
         );
         setResults([]);
+        setIsOpen(true);
       } finally {
         setIsSearching(false);
       }
@@ -85,15 +89,29 @@ export default function MedicationSearch({
       return;
     }
 
+    const parsed = parseRxNormConcept(item.displayName);
+
     onSelectMedication({
       name: item.displayName,
       genericName: item.genericName,
       classification: "RxNorm Clinical Drug",
       rxNormCui: item.rxNormCui,
+      dosageForm: item.dosageForm || parsed.dosageForm,
+      dosageFormCategory: item.dosageFormCategory || parsed.dosageFormCategory,
+      route: item.route || parsed.route,
+      strength: item.strength || parsed.strength,
     });
 
     setQuery("");
     setResults([]);
+    setSearchError(null);
+    setIsOpen(false);
+  }
+
+  function handleClear() {
+    setQuery("");
+    setResults([]);
+    setSearchError(null);
     setIsOpen(false);
   }
 
@@ -104,7 +122,7 @@ export default function MedicationSearch({
         htmlFor="medication-search-input"
         className="mb-2 block text-xs font-bold uppercase tracking-wider text-[var(--egise-text)]"
       >
-        Search RxNorm Clinical Drugs
+        Search medications
       </label>
 
       {/* Search Input */}
@@ -151,11 +169,7 @@ export default function MedicationSearch({
           ) : query ? (
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setResults([]);
-                setIsOpen(false);
-              }}
+              onClick={handleClear}
               className="rounded-md p-1 text-[var(--egise-text-muted)] transition hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
               aria-label="Clear search input"
             >
@@ -185,80 +199,90 @@ export default function MedicationSearch({
       )}
 
       {/* Results Dropdown */}
-      {isOpen && query.trim() !== "" && !isSearching && (
-        <div className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xl">
-          {results.length > 0 ? (
-            <div className="space-y-1 p-2">
-              <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
-                RxNorm Database Matches ({results.length})
-              </div>
+      {isOpen &&
+        query.trim() !== "" &&
+        !isSearching &&
+        !searchError && (
+          <div className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xl">
+            {results.length > 0 ? (
+              <div className="space-y-1 p-2">
+                <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
+                  Medication Matches ({results.length})
+                </div>
 
-              {results.map((drug) => {
-                const isSelected = selectedCuis.has(drug.rxNormCui);
+                {results.map((drug) => {
+                  const isSelected = selectedCuis.has(drug.rxNormCui);
 
-                return (
-                  <button
-                    key={drug.rxNormCui}
-                    type="button"
-                    onClick={() => handleSelect(drug)}
-                    disabled={isSelected}
-                    className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left transition ${
-                      isSelected
-                        ? "cursor-not-allowed bg-[var(--egise-card-hover)] opacity-60"
-                        : "hover:bg-[var(--egise-card-hover)] hover:ring-1 hover:ring-[var(--egise-primary)]/25"
-                    }`}
-                  >
-                    <div className="min-w-0 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-[var(--egise-text)]">
-                          {drug.displayName}
-                        </span>
+                  return (
+                    <button
+                      key={drug.rxNormCui}
+                      type="button"
+                      onClick={() => handleSelect(drug)}
+                      disabled={isSelected}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left transition ${
+                        isSelected
+                          ? "cursor-not-allowed bg-[var(--egise-card-hover)] opacity-60"
+                          : "hover:bg-[var(--egise-card-hover)] hover:ring-1 hover:ring-[var(--egise-primary)]/25"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3 pr-3">
+                        <DosageFormVisual
+                          category={drug.dosageFormCategory}
+                          dosageForm={drug.dosageForm}
+                          size="sm"
+                        />
 
-                        {isSelected && (
-                          <span className="rounded-md bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
-                            Added
-                          </span>
-                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-[var(--egise-text)]">
+                              {drug.displayName}
+                            </span>
+
+                            {isSelected && (
+                              <span className="rounded-md bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
+                                Added
+                              </span>
+                            )}
+                          </div>
+
+                          {drug.genericName && (
+                            <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)]">
+                              Generic: {drug.genericName}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
-                      {drug.genericName && (
-                        <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)]">
-                          Generic: {drug.genericName}
-                        </p>
-                      )}
-                    </div>
+                      <div className="shrink-0 text-right">
+                        <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 font-mono text-[11px] text-[var(--egise-primary)]">
+                          CUI: {drug.rxNormCui}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-6 text-center text-xs text-[var(--egise-text-secondary)]">
+                <svg
+                  className="mx-auto mb-2 h-6 w-6 text-[var(--egise-text-muted)]"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.5}
+                    d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
 
-                    <div className="shrink-0 text-right">
-                      <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 font-mono text-[11px] text-[var(--egise-primary)]">
-                        CUI: {drug.rxNormCui}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-6 text-center text-xs text-[var(--egise-text-secondary)]">
-              <svg
-                className="mx-auto mb-2 h-6 w-6 text-[var(--egise-text-muted)]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-
-              No matching RxNorm clinical drugs found for &ldquo;
-              {query}&rdquo;.
-            </div>
-          )}
-        </div>
-      )}
+                No matching medications found for &ldquo;{query}&rdquo;.
+              </div>
+            )}
+          </div>
+        )}
     </div>
   );
 }

@@ -33,6 +33,212 @@ const clinicalInteractionExplanationSchema = new Schema(
       required: true,
     },
 
+    answers: {
+      isInteraction: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      severity: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      mainEffect: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      whyItHappens: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      symptomsAndEffects: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      onset: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      interactionType: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      drugLevelEffect: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      monitoring: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      whatToDo: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      warningSymptoms: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+
+      patientFactors: {
+        answer: {
+          type: String,
+          required: false,
+        },
+        evidenceSource: {
+          type: String,
+          required: false,
+        },
+        evidence: [{
+          sourceName: { type: String, required: true },
+          sourceVersion: { type: String, required: true },
+          sourceUrl: { type: String, required: true },
+          sourceSection: { type: String, required: true },
+        }],
+      },
+    },
+
     clinicalSource: {
       sourceName: {
         type: String,

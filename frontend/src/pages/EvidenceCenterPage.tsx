@@ -7,7 +7,7 @@ export default function EvidenceCenterPage() {
           <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)]" />
 
           <p className="text-xs font-bold uppercase tracking-widest text-[var(--egise-primary)]">
-            Scientific Methodology &amp; Standards
+            Evidence Sources
           </p>
         </div>
 
@@ -16,30 +16,25 @@ export default function EvidenceCenterPage() {
         </h1>
 
         <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-          AEGIS integrates multiple distinct medical ontologies and
-          pharmacological data assets. To maintain scientific integrity and
-          clinical safety, each data source is maintained with strict
-          ontological separation. Below is an overview of the data pipelines
-          and their interpretation boundaries.
+          Explore the evidence sources used by AEGIS to identify and explain
+          potential drug interactions.
         </p>
       </div>
 
       {/* Comparative Matrix of Data Sources */}
       <div className="space-y-4 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-sm">
         <h3 className="text-base font-bold text-[var(--egise-text)]">
-          Data Source Classification &amp; Purpose
+          Evidence Sources
         </h3>
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--egise-border)] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
-                <th className="py-3 pr-4">Data Source</th>
-                <th className="px-4 py-3">Primary Function</th>
-                <th className="px-4 py-3">Evidence Nature</th>
-                <th className="px-4 py-3">
-                  Clinical Interpretation Boundary
-                </th>
+                <th className="py-3 pr-4">Source</th>
+                <th className="px-4 py-3">Purpose</th>
+                <th className="px-4 py-3">Evidence</th>
+                <th className="px-4 py-3">How to interpret it</th>
               </tr>
             </thead>
 
@@ -50,16 +45,16 @@ export default function EvidenceCenterPage() {
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Concept Normalization &amp; Ingredient Bridge
+                  Medication identification
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Semantic Standard
+                  Medication standard
                 </td>
 
                 <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
-                  Normalizes branded and generic formulations to standardized
-                  Concept Unique Identifiers (CUIs).
+                  Standardizes medication names and identifiers so medications
+                  can be consistently matched during interaction analysis.
                 </td>
               </tr>
 
@@ -69,16 +64,16 @@ export default function EvidenceCenterPage() {
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Curated Clinical DDI Database
+                  Interaction evidence
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Literature Review &amp; Clinical Corpus
+                  Curated source
                 </td>
 
                 <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
-                  Classifies interactions by research severity (Major,
-                  Moderate, Minor) based on verified publications.
+                  Provides source-derived severity classifications (Major,
+                  Moderate, Minor).
                 </td>
               </tr>
 
@@ -88,35 +83,36 @@ export default function EvidenceCenterPage() {
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Adverse Event Signal Detection
+                  Safety signal detection
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Post-Marketing FAERS Registry
+                  Reported adverse-event patterns
                 </td>
 
                 <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
-                  Quantifies reporting disproportionality (PRR). Identifies
-                  safety signals, not confirmed medical causation.
+                  Uses PRR to identify safety signals. A pharmacovigilance
+                  signal is not proof that one medication caused an adverse
+                  event.
                 </td>
               </tr>
 
               <tr>
                 <td className="py-3.5 pr-4 font-bold text-indigo-700 dark:text-indigo-300">
-                  Clinical Guides
+                  Clinical Explanations
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Structured Explanatory Guidance
+                  Interaction explanations
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Peer-Reviewed Clinical Text
+                  Structured guidance
                 </td>
 
                 <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
-                  Provides actionable monitoring recommendations, symptoms to
-                  observe, and primary citation anchors.
+                  Explains what an interaction may mean and what evidence
+                  supports it.
                 </td>
               </tr>
             </tbody>
@@ -134,27 +130,23 @@ export default function EvidenceCenterPage() {
             </div>
 
             <h4 className="text-base font-bold text-[var(--egise-text)]">
-              1. RxNorm Drug Ontology &amp; Ingredient Containment
+              1. RxNorm Medication Identification
             </h4>
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-            Maintained by the U.S. National Library of Medicine (NLM), RxNorm
-            provides normalized names for clinical drugs and links its names to
-            many of the drug vocabularies commonly used in pharmacy management
-            and healthcare IT.
+            Standardizes medication names and identifiers so medications can
+            be consistently matched during interaction analysis.
           </p>
 
           <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/20 dark:text-slate-300">
             <span className="font-semibold text-[var(--egise-primary)]">
-              AEGIS Implementation:
+              How AEGIS uses it:
             </span>
 
             <p>
-              Users search by Semantic Clinical Drug (SCD) terms (e.g.
-              &ldquo;Warfarin Sodium 5 MG Oral Tablet&rdquo;). The backend
-              maps this SCD CUI to active ingredient CUIs via a verified
-              containment bridge before querying interaction databases.
+              AEGIS uses standardized medication information to match the
+              selected medications with interaction evidence.
             </p>
           </div>
         </div>
@@ -167,14 +159,13 @@ export default function EvidenceCenterPage() {
             </div>
 
             <h4 className="text-base font-bold text-[var(--egise-text)]">
-              2. DDInter Curated DDI Knowledgebase
+              2. DDInter Interaction Evidence
             </h4>
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-            DDInter is an extensively curated database dedicated to drug-drug
-            interactions, categorizing interactions by clinical severity
-            tiers.
+            A curated source of drug–drug interaction evidence with severity
+            classifications.
           </p>
 
           <div className="space-y-2 text-xs">
@@ -257,6 +248,11 @@ export default function EvidenceCenterPage() {
               </p>
             </div>
           </div>
+
+          <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
+            A pharmacovigilance signal is not proof that one medication caused
+            an adverse event.
+          </p>
         </div>
 
         {/* Clinical Explanations Deep Dive */}
@@ -272,9 +268,8 @@ export default function EvidenceCenterPage() {
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-            To make statistical signals and curated categories actionable for
-            clinical researchers, AEGIS indexes structured explanatory guides
-            linked directly to primary sources.
+            AEGIS provides structured explanations to help students understand
+            what an interaction may mean and what evidence supports it.
           </p>
 
           <ul className="list-disc space-y-1 pl-4 text-xs text-[var(--egise-text-secondary)]">

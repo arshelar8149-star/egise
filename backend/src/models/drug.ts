@@ -33,6 +33,9 @@ const drugSchema = new Schema(
     brandNames: { type: [String], default: [] },
     synonyms: { type: [String], default: [] },
     rxNormCui: { type: String, trim: true },
+    dosageForm: { type: String, trim: true },
+    route: { type: String, trim: true },
+    strength: { type: String, trim: true },
     sourceIdentifiers: {
       type: [sourceIdentifierSchema],
       default: [],

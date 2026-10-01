@@ -35,6 +35,76 @@ async function seedClinicalExplanation(): Promise<void> {
       recommendedAction:
         "Do not interpret the TWOSIDES signal as a confirmed causal interaction based on this labeling alone. Use current prescribing information and patient-specific clinical assessment when evaluating the combination.",
 
+      answers: {
+        isInteraction: {
+          answer:
+            "The reviewed sildenafil labeling does not establish a clinically confirmed interaction with aspirin.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        severity: {
+          answer:
+            "Not established in the reviewed DailyMed labeling.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        mainEffect: {
+          answer:
+            "The reviewed labeling reports no effect on bleeding time when sildenafil is taken alone or with aspirin.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        whyItHappens: {
+          answer:
+            "Not established as a clinically significant interaction in the reviewed labeling.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        symptomsAndEffects: {
+          answer:
+            "The reviewed labeling does not establish aspirin-specific interaction symptoms.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        onset: {
+          answer: "Not established in the reviewed evidence.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        interactionType: {
+          answer: "Not established in the reviewed evidence.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        drugLevelEffect: {
+          answer: "Not established in the reviewed evidence.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        monitoring: {
+          answer:
+            "The reviewed sildenafil labeling does not provide an aspirin-specific monitoring recommendation.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        whatToDo: {
+          answer:
+            "Use current prescribing information and patient-specific clinical assessment when evaluating the combination.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        warningSymptoms: {
+          answer:
+            "Not established as aspirin-specific interaction warning symptoms in the reviewed evidence.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+
+        patientFactors: {
+          answer: "Not established in the reviewed evidence.",
+          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
+        },
+      },
+
       clinicalSource: {
         sourceName: "DailyMed",
         sourceVersion: "SPL 20230517",

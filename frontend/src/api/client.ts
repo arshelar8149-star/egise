@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from "../lib/utils";
-import type { AnalysisResponse, DrugSearchResult } from "../types";
+import type { AnalysisResponse, DosageFormCategory, DrugSearchResult } from "../types";
 
 export class ApiError extends Error {
   constructor(
@@ -17,6 +17,10 @@ export type DrugInformation = {
   brandNames: string[];
   synonyms: string[];
   rxNormCui?: string;
+  dosageForm?: string;
+  dosageFormCategory?: DosageFormCategory;
+  route?: string;
+  strength?: string;
   sourceIdentifiers: {
     sourceName: string;
     identifier: string;

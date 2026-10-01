@@ -48,7 +48,7 @@ function AnswerCard({
         {answer}
       </p>
 
-      {source && (
+      {source && answer !== NOT_ESTABLISHED && (
         <p className="mt-3 border-t border-[var(--egise-border)] pt-2 text-[11px] text-[var(--egise-text-muted)]">
           Source: {source}
         </p>
@@ -73,39 +73,47 @@ export default function InteractionDetailsModal({
   const clinicalExplanation = pairResult.clinicalExplanation;
   const twosidesRisk = getRiskLevel(twosides);
 
-  /*
-   * IMPORTANT:
-   * These answers are intentionally derived only from evidence
-   * already returned by the AEGIS backend.
-   *
-   * We do NOT invent mechanisms, symptoms, monitoring requirements,
-   * patient-specific advice, or interaction types.
-   */
-
   const hasInteractionEvidence = Boolean(ddinter || twosides);
 
-  const severityAnswer = ddinter?.level
-    ? `The interaction is classified as ${ddinter.level} by DDInter.`
-    : twosides
-      ? "A TWOSIDES pharmacovigilance signal is present, but TWOSIDES does not provide the DDInter clinical severity classification."
-      : NOT_ESTABLISHED;
+  const structuredAnswers = clinicalExplanation?.answers;
 
-  const mainEffectAnswer = clinicalExplanation?.whatMayHappen
-    ? clinicalExplanation.whatMayHappen
-    : NOT_ESTABLISHED;
+  const isDirectOrder =
+    pairResult.firstMedicationRxNormCui === firstMedication.rxNormCui;
+  const firstMedIngredients = isDirectOrder
+    ? pairResult.firstMedicationIngredients
+    : pairResult.secondMedicationIngredients;
+  const secondMedIngredients = isDirectOrder
+    ? pairResult.secondMedicationIngredients
+    : pairResult.firstMedicationIngredients;
 
-  const whyAnswer = clinicalExplanation?.whyItMatters
-    ? clinicalExplanation.whyItMatters
-    : NOT_ESTABLISHED;
+  const severityAnswer =
+    structuredAnswers?.severity?.answer ??
+    (ddinter?.level
+      ? `The interaction is classified as ${ddinter.level} by DDInter.`
+      : twosides
+        ? "A TWOSIDES pharmacovigilance signal is present, but TWOSIDES does not provide the DDInter clinical severity classification."
+        : NOT_ESTABLISHED);
+
+  const mainEffectAnswer =
+    structuredAnswers?.mainEffect?.answer ??
+    clinicalExplanation?.whatMayHappen ??
+    NOT_ESTABLISHED;
+
+  const whyAnswer =
+    structuredAnswers?.whyItHappens?.answer ??
+    clinicalExplanation?.whyItMatters ??
+    NOT_ESTABLISHED;
 
   const symptomAnswer =
-    clinicalExplanation?.whatToWatchFor?.length
+    structuredAnswers?.symptomsAndEffects?.answer ??
+    (clinicalExplanation?.whatToWatchFor?.length
       ? clinicalExplanation.whatToWatchFor.join(" ")
-      : NOT_ESTABLISHED;
+      : NOT_ESTABLISHED);
 
-  const actionAnswer = clinicalExplanation?.recommendedAction
-    ? clinicalExplanation.recommendedAction
-    : NOT_ESTABLISHED;
+  const actionAnswer =
+    structuredAnswers?.whatToDo?.answer ??
+    clinicalExplanation?.recommendedAction ??
+    NOT_ESTABLISHED;
 
   const sourceParts = [
     ddinter
@@ -114,27 +122,42 @@ export default function InteractionDetailsModal({
     twosides
       ? `${twosides.sourceName} ${twosides.sourceVersion}`
       : undefined,
-    clinicalExplanation
+    clinicalExplanation?.clinicalSource
       ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
       : undefined,
   ].filter(Boolean);
 
+  const clinicalSource = clinicalExplanation?.clinicalSource
+    ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
+    : undefined;
+
   const answers: Answer[] = [
     {
       question: "1. Is there an interaction?",
-      answer: hasInteractionEvidence
-        ? "Yes. AEGIS found supporting evidence for this medication pair in the currently indexed evidence sources."
-        : "No supported interaction evidence was found in the currently indexed AEGIS sources. This does not prove that no interaction exists.",
-      source: sourceParts.join(" • ") || "AEGIS indexed evidence",
+      answer:
+        structuredAnswers?.isInteraction?.answer ??
+        (hasInteractionEvidence
+          ? "Yes. EGISE found supporting evidence for this medication pair in the currently indexed evidence sources."
+          : "No supported interaction evidence was found in the currently indexed EGISE sources. This does not prove that no interaction exists."),
+      source:
+        structuredAnswers?.isInteraction?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.isInteraction?.evidenceSource ??
+            (sourceParts.join(" • ") || "EGISE indexed evidence")
+          : undefined,
       tone: hasInteractionEvidence ? "warning" : "default",
     },
+
     {
       question: "2. What is the severity?",
       answer: severityAnswer,
-      source: ddinter
-        ? `${ddinter.sourceName} ${ddinter.sourceVersion}`
-        : twosides
-          ? `${twosides.sourceName} ${twosides.sourceVersion}`
+      source:
+        severityAnswer !== NOT_ESTABLISHED
+          ? structuredAnswers?.severity?.evidenceSource ??
+            (ddinter
+              ? `${ddinter.sourceName} ${ddinter.sourceVersion}`
+              : twosides
+                ? `${twosides.sourceName} ${twosides.sourceVersion}`
+                : undefined)
           : undefined,
       tone:
         ddinter?.level?.toLowerCase() === "major"
@@ -143,68 +166,121 @@ export default function InteractionDetailsModal({
             ? "warning"
             : "default",
     },
+
     {
       question: "3. What is the main effect?",
       answer: mainEffectAnswer,
-      source: clinicalExplanation
-        ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
-        : undefined,
-      tone: "default",
+      source:
+        mainEffectAnswer !== NOT_ESTABLISHED
+          ? structuredAnswers?.mainEffect?.evidenceSource ?? clinicalSource
+          : undefined,
     },
+
     {
       question: "4. Why does it happen?",
       answer: whyAnswer,
-      source: clinicalExplanation
-        ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
-        : undefined,
+      source:
+        whyAnswer !== NOT_ESTABLISHED
+          ? structuredAnswers?.whyItHappens?.evidenceSource ?? clinicalSource
+          : undefined,
     },
+
     {
       question: "5. What symptoms/effects can occur?",
       answer: symptomAnswer,
-      source: clinicalExplanation
-        ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
-        : undefined,
-      tone: clinicalExplanation?.whatToWatchFor?.length
-        ? "warning"
-        : "default",
-    },
-    {
-      question: "6. What type of interaction is it?",
-      answer: NOT_ESTABLISHED,
       source:
-        "No interaction mechanism/type field is currently provided by the indexed AEGIS evidence.",
+        symptomAnswer !== NOT_ESTABLISHED
+          ? structuredAnswers?.symptomsAndEffects?.evidenceSource ?? clinicalSource
+          : undefined,
+      tone:
+        symptomAnswer !== NOT_ESTABLISHED
+          ? "warning"
+          : "default",
     },
+
     {
-      question: "7. What should be monitored?",
-      answer: NOT_ESTABLISHED,
+      question: "6. How quickly can it occur?",
+      answer:
+        structuredAnswers?.onset?.answer ??
+        NOT_ESTABLISHED,
       source:
-        "No pair-specific monitoring requirement is currently provided by the indexed AEGIS evidence.",
+        structuredAnswers?.onset?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.onset?.evidenceSource
+          : undefined,
     },
+
     {
-      question: "8. What should the user do?",
+      question: "7. What type of interaction is it?",
+      answer:
+        structuredAnswers?.interactionType?.answer ??
+        NOT_ESTABLISHED,
+      source:
+        structuredAnswers?.interactionType?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.interactionType?.evidenceSource
+          : undefined,
+    },
+
+    {
+      question: "8. What happens to drug levels?",
+      answer:
+        structuredAnswers?.drugLevelEffect?.answer ??
+        NOT_ESTABLISHED,
+      source:
+        structuredAnswers?.drugLevelEffect?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.drugLevelEffect?.evidenceSource
+          : undefined,
+    },
+
+    {
+      question: "9. What should be monitored?",
+      answer:
+        structuredAnswers?.monitoring?.answer ??
+        NOT_ESTABLISHED,
+      source:
+        structuredAnswers?.monitoring?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.monitoring?.evidenceSource
+          : undefined,
+    },
+
+    {
+      question: "10. What should the user do?",
       answer: actionAnswer,
-      source: clinicalExplanation
-        ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
-        : undefined,
-      tone: clinicalExplanation?.recommendedAction
-        ? "warning"
-        : "default",
-    },
-    {
-      question: "9. What are the warning symptoms?",
-      answer: symptomAnswer,
-      source: clinicalExplanation
-        ? `${clinicalExplanation.clinicalSource.sourceName} ${clinicalExplanation.clinicalSource.sourceVersion}`
-        : undefined,
-      tone: clinicalExplanation?.whatToWatchFor?.length
-        ? "critical"
-        : "default",
-    },
-    {
-      question: "10. Does the patient's situation matter?",
-      answer: NOT_ESTABLISHED,
       source:
-        "No patient-specific population or clinical-context information is currently provided by the indexed AEGIS evidence.",
+        actionAnswer !== NOT_ESTABLISHED
+          ? structuredAnswers?.whatToDo?.evidenceSource ?? clinicalSource
+          : undefined,
+      tone:
+        actionAnswer !== NOT_ESTABLISHED
+          ? "warning"
+          : "default",
+    },
+
+    {
+      question: "11. Are there warning symptoms?",
+      answer:
+        structuredAnswers?.warningSymptoms?.answer ??
+        NOT_ESTABLISHED,
+      source:
+        structuredAnswers?.warningSymptoms?.answer &&
+        structuredAnswers.warningSymptoms.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.warningSymptoms?.evidenceSource ?? clinicalSource
+          : undefined,
+      tone:
+        structuredAnswers?.warningSymptoms?.answer &&
+        structuredAnswers.warningSymptoms.answer !== NOT_ESTABLISHED
+          ? "critical"
+          : "default",
+    },
+
+    {
+      question: "12. Does the patient's situation matter?",
+      answer:
+        structuredAnswers?.patientFactors?.answer ??
+        NOT_ESTABLISHED,
+      source:
+        structuredAnswers?.patientFactors?.answer !== NOT_ESTABLISHED
+          ? structuredAnswers?.patientFactors?.evidenceSource
+          : undefined,
     },
   ];
 
@@ -236,11 +312,11 @@ export default function InteractionDetailsModal({
                 </span>
               </p>
 
-              {pairResult.firstMedicationIngredients?.length > 0 && (
+              {firstMedIngredients?.length > 0 && (
                 <p className="mt-1 text-[11px] text-[var(--egise-text-muted)]">
                   Ingredient CUIs:{" "}
                   <span className="font-mono">
-                    {pairResult.firstMedicationIngredients.join(", ")}
+                    {firstMedIngredients.join(", ")}
                   </span>
                 </p>
               )}
@@ -262,11 +338,11 @@ export default function InteractionDetailsModal({
                 </span>
               </p>
 
-              {pairResult.secondMedicationIngredients?.length > 0 && (
+              {secondMedIngredients?.length > 0 && (
                 <p className="mt-1 text-[11px] text-[var(--egise-text-muted)]">
                   Ingredient CUIs:{" "}
                   <span className="font-mono">
-                    {pairResult.secondMedicationIngredients.join(", ")}
+                    {secondMedIngredients.join(", ")}
                   </span>
                 </p>
               )}
@@ -309,7 +385,7 @@ export default function InteractionDetailsModal({
           </div>
         </section>
 
-        {/* Ten questions */}
+        {/* Interaction Explanation */}
         <section>
           <div className="mb-3">
             <h4 className="text-base font-semibold text-[var(--egise-text)]">
@@ -317,9 +393,9 @@ export default function InteractionDetailsModal({
             </h4>
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-muted)]">
-              Each answer is generated from evidence currently available to
-              AEGIS. Information that is not established in the indexed
-              evidence is explicitly marked as not established.
+              Answers are based only on evidence currently available to EGISE.
+              Information that is not established in the indexed evidence is
+              explicitly marked as not established.
             </p>
           </div>
 
@@ -392,7 +468,7 @@ export default function InteractionDetailsModal({
             <p className="mt-3 text-[11px] leading-5 text-[var(--egise-text-muted)]">
               DDInter classification is displayed as source-derived
               interaction evidence. It is not an independent clinical
-              judgment by AEGIS.
+              judgment by EGISE.
             </p>
           </section>
         )}
@@ -469,7 +545,7 @@ export default function InteractionDetailsModal({
         )}
 
         {/* Clinical source */}
-        {clinicalExplanation && (
+        {clinicalExplanation?.clinicalSource && (
           <section className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -505,7 +581,7 @@ export default function InteractionDetailsModal({
           <strong className="text-[var(--egise-primary)]">
             Important:
           </strong>{" "}
-          AEGIS presents information from indexed drug-interaction and
+          EGISE presents information from indexed drug-interaction and
           pharmacovigilance sources. It does not replace professional medical
           advice, diagnosis, or treatment decisions.
         </div>

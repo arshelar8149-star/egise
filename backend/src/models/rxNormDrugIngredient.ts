@@ -5,7 +5,9 @@ export type RxNormDrugIngredient = {
   ingredientRxNormCui: string;
   drugName: string;
   ingredientName: string;
-  mappingMethod: "unique_ingredient_containment";
+  mappingMethod:
+    | "unique_ingredient_containment"
+    | "rxnorm_relationship";
   sourceName: string;
   sourceVersion: string;
   isActive: boolean;
@@ -36,7 +38,10 @@ const rxNormDrugIngredientSchema =
       },
       mappingMethod: {
         type: String,
-        enum: ["unique_ingredient_containment"],
+        enum: [
+          "unique_ingredient_containment",
+          "rxnorm_relationship",
+        ],
         required: true,
       },
       sourceName: {

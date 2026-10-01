@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { findPairResultForPair, generateUniquePairs } from "../lib/utils";
+import { parseRxNormConcept } from "../lib/rxNormParser";
 import type { ActiveView, Medication, PairResult } from "../types";
 
+import DosageFormVisual from "../components/common/DosageFormVisual";
 import InteractionMatrix from "../components/matrix/InteractionMatrix";
 import InteractionNetwork from "../components/network/InteractionNetwork";
 import AnalysisMetrics from "../components/results/AnalysisMetrics";
@@ -50,7 +52,7 @@ export default function ResultsPage({
    *
    * Important:
    * "NONE" means that no supported DDInter or TWOSIDES evidence
-   * was returned by the currently indexed AEGIS sources.
+   * was returned by the currently indexed EGISE sources.
    *
    * It does NOT mean that an interaction is clinically impossible.
    */
@@ -124,9 +126,8 @@ export default function ResultsPage({
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--egise-text-secondary)]">
-              Evidence from the currently indexed AEGIS sources was evaluated
-              across {medicationCount} medications and {pairCount} unique drug
-              pairs.
+              AEGIS reviewed available evidence for {medicationCount}
+              medications and {pairCount} medication pairs.
             </p>
           </div>
 
@@ -328,11 +329,10 @@ export default function ResultsPage({
 
                 <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
                   Each card represents one unique medication pair. An
-                  interaction classification comes from the indexed DDInter
-                  evidence. A TWOSIDES PV Signal represents a statistical
-                  pharmacovigilance signal. A pair without either source means
-                  that no supported evidence was found in the currently
-                  indexed AEGIS sources.
+                  DDInter provides an interaction classification when evidence
+                  is available. A TWOSIDES PV Signal is a statistical safety
+                  signal. If neither appears, no supported evidence was found
+                  in the currently indexed AEGIS sources.
                 </p>
               </div>
             </div>
@@ -382,10 +382,9 @@ export default function ResultsPage({
             </h2>
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
-              Rows and columns represent the selected medications. Each cell
-              summarizes the evidence available for that medication pair.
-              Diagonal cells represent a medication compared with itself and
-              are not interaction pairs.
+              Each row and column is a selected medication. A cell shows the
+              evidence for that pair. Diagonal cells compare a medication with
+              itself, so they are not interaction pairs.
             </p>
           </div>
 
@@ -408,10 +407,10 @@ export default function ResultsPage({
             </h2>
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
-              Each node represents a selected medication. An edge is shown
-              only when the currently indexed evidence supports a relationship
-              between two medications. Pairs with no supported evidence are
-              evaluated but are not drawn as interaction edges.
+              Each node represents a selected medication. Every evaluated
+              medication pair is shown in the network. Colored lines indicate
+              supported evidence, while black lines indicate that the pair was
+              evaluated but no supported interaction evidence was identified.
             </p>
           </div>
 
@@ -431,18 +430,25 @@ export default function ResultsPage({
         <div className="space-y-5">
           <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
             <h2 className="text-base font-semibold text-[var(--egise-text)]">
-              Medication Inventory & Ingredient Mapping
+              Medication Details
             </h2>
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
-              These are the RxNorm concepts selected for this analysis and the
-              ingredient mappings used by AEGIS when evaluating interaction
+              These are the medications selected for this analysis and the
+              active ingredients AEGIS uses when checking interaction
               evidence.
             </p>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             {selectedMedications.map((drug) => {
+              const parsed = parseRxNormConcept(drug.name);
+              const dosageForm = drug.dosageForm || parsed.dosageForm;
+              const route = drug.route || parsed.route;
+              const strength = drug.strength || parsed.strength;
+              const category =
+                drug.dosageFormCategory || parsed.dosageFormCategory || "Other";
+
               const involvedPairs = pairResults.filter(
                 (p) =>
                   p.firstMedicationRxNormCui === drug.rxNormCui ||
@@ -472,9 +478,16 @@ export default function ResultsPage({
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="rounded-md bg-[var(--egise-primary-soft)] px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--egise-primary)]">
-                        RxNorm SCD Concept
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <DosageFormVisual
+                          category={category}
+                          dosageForm={dosageForm}
+                          size="sm"
+                        />
+                        <span className="rounded-md bg-[var(--egise-primary-soft)] px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--egise-primary)]">
+                          {dosageForm || "Medication record"}
+                        </span>
+                      </div>
 
                       <span className="font-mono text-xs text-[var(--egise-text-muted)]">
                         CUI:{" "}
@@ -488,8 +501,19 @@ export default function ResultsPage({
                       {drug.name}
                     </h3>
 
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                      {strength && (
+                        <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 font-medium text-[var(--egise-primary)]">
+                          Strength: {strength}
+                        </span>
+                      )}
+                      <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[var(--egise-text-secondary)]">
+                        Route: {route || "Route not established"}
+                      </span>
+                    </div>
+
                     {drug.genericName && (
-                      <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
+                      <p className="mt-2 text-xs text-[var(--egise-text-secondary)]">
                         Generic name:{" "}
                         <span className="text-[var(--egise-text)]">
                           {drug.genericName}
@@ -501,7 +525,7 @@ export default function ResultsPage({
                   <div className="mt-4 space-y-2 border-t border-[var(--egise-border)] pt-4 text-xs">
                     <div className="flex items-start justify-between gap-4">
                       <span className="text-[var(--egise-text-secondary)]">
-                        Resolved active ingredients
+                        Active ingredients used for matching
                       </span>
 
                       <span className="max-w-[60%] text-right font-mono text-[var(--egise-text)]">

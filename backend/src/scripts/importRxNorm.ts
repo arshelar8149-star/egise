@@ -4,6 +4,7 @@ import path from "node:path";
 import mongoose, { AnyBulkWriteOperation } from "mongoose";
 import { DrugModel } from "../models/drug.js";
 import { connectToDatabase } from "../database.js";
+import { parseRxNormConcept } from "../utils/rxNormParser.js";
 
 const rxNormFilePath = path.join(
   process.env.USERPROFILE ?? "",
@@ -40,26 +41,33 @@ async function importRxNorm() {
     .filter(Boolean)
     .map((line) => line.split("|"))
     .filter((fields) => fields[12] === "SCD")
-    .map((fields) => ({
-      displayName: fields[14],
-      normalizedName: fields[14].toLowerCase().trim(),
-      genericName: fields[14],
-      rxNormCui: fields[7],
-      sourceIdentifiers: [
-        {
-          sourceName: "RxNorm",
-          identifier: fields[7],
-          sourceVersion: "2026-08-03",
-        },
-      ],
-      sourceMetadata: [
-        {
-          sourceName: "RxNorm",
-          sourceVersion: "2026-08-03",
-          retrievedAt: new Date(),
-        },
-      ],
-    }));
+    .map((fields) => {
+      const parsed = parseRxNormConcept(fields[14]);
+
+      return {
+        displayName: fields[14],
+        normalizedName: fields[14].toLowerCase().trim(),
+        genericName: fields[14],
+        rxNormCui: fields[7],
+        dosageForm: parsed.dosageForm,
+        route: parsed.route,
+        strength: parsed.strength,
+        sourceIdentifiers: [
+          {
+            sourceName: "RxNorm",
+            identifier: fields[7],
+            sourceVersion: "2026-08-03",
+          },
+        ],
+        sourceMetadata: [
+          {
+            sourceName: "RxNorm",
+            sourceVersion: "2026-08-03",
+            retrievedAt: new Date(),
+          },
+        ],
+      };
+    });
 
   console.log(`Found ${drugs.length} RxNorm SCD concepts.`);
 

@@ -9,7 +9,7 @@ export default function AboutPage() {
           <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)]" />
 
           <p className="text-xs font-bold tracking-widest text-[var(--egise-primary)] uppercase">
-            Platform Dossier
+            About the Platform
           </p>
         </div>
 
@@ -18,9 +18,8 @@ export default function AboutPage() {
         </h1>
 
         <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-          AEGIS (AEGIS) is a dedicated
-          research platform designed to illuminate combinatorial medication
-          risks across complex polypharmacy regimens.
+          AEGIS is a research platform designed to help users explore
+          potential drug interactions across polypharmacy regimens.
         </p>
       </div>
 
@@ -90,7 +89,7 @@ export default function AboutPage() {
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-            The platform is built on an enterprise-grade architecture:
+            The platform uses a modular web application architecture:
           </p>
 
           <ul className="list-disc space-y-1.5 pl-4 text-xs text-[var(--egise-text-secondary)]">

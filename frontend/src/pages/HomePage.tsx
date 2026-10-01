@@ -62,10 +62,9 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
               {/* Description */}
               <p className="mt-6 max-w-2xl text-sm leading-7 text-[var(--egise-text-secondary)] sm:text-base">
-                AEGIS evaluates multi-drug regimens using normalized RxNorm
-                medication concepts and evidence from DDInter and TWOSIDES.
-                Results clearly separate curated interaction classifications
-                from pharmacovigilance signals.
+                AEGIS helps students explore potential drug interactions across
+                multiple medications using curated interaction and
+                pharmacovigilance evidence.
               </p>
 
               {/* Actions */}
@@ -179,16 +178,15 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </h2>
 
           <p className="mt-3 text-sm leading-6 text-[var(--egise-text-secondary)]">
-            AEGIS separates medication normalization, curated interaction
-            evidence, and pharmacovigilance signals so that each finding can be
-            interpreted in its appropriate context.
+            AEGIS separates interaction evidence from pharmacovigilance signals
+            so students can understand what each source represents.
           </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <FeatureCard
             title="RxNorm Normalization"
-            description="Clinical drug concepts are normalized to RxNorm identifiers and mapped to active ingredients for interaction analysis."
+            description="Medication information is standardized so medications can be consistently identified during interaction analysis."
             icon={
               <svg
                 className="h-5 w-5"
@@ -206,7 +204,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
           <FeatureCard
             title="DDInter Evidence"
-            description="Interaction pairs are checked against indexed DDInter evidence and its source-derived severity classifications."
+            description="Curated interaction evidence with source-derived severity classifications."
             icon={
               <svg
                 className="h-5 w-5"
@@ -224,7 +222,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
           <FeatureCard
             title="TWOSIDES Signals"
-            description="Potential pharmacovigilance signals are presented separately from curated interaction classifications."
+            description="Pharmacovigilance signals based on reported adverse-event patterns."
             icon={
               <svg
                 className="h-5 w-5"
@@ -242,7 +240,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
           <FeatureCard
             title="Polypharmacy Analysis"
-            description="Matrix and network views help inspect interaction evidence across multiple medications and medication pairs."
+            description="Review interaction evidence across multiple medications and medication pairs."
             icon={
               <svg
                 className="h-5 w-5"
@@ -265,7 +263,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       ========================================================== */}
 
       <section>
-        <DisclaimerBanner />
+        <DisclaimerBanner simplified />
       </section>
     </div>
   );

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { DrugModel } from "../models/drug.js";
+import { parseRxNormConcept } from "../utils/rxNormParser.js";
 
 const drugRouter = Router();
 
@@ -18,11 +19,26 @@ drugRouter.get("/search", async (request, response) => {
         { synonyms: { $regex: searchText, $options: "i" } },
       ],
     })
-      .select("displayName genericName rxNormCui")
+      .select("displayName genericName rxNormCui dosageForm route strength")
       .limit(10)
       .lean();
 
-    return response.json(medications);
+    const formatted = medications.map((med) => {
+      const parsed = parseRxNormConcept(med.displayName);
+
+      return {
+        _id: med._id,
+        displayName: med.displayName,
+        genericName: med.genericName,
+        rxNormCui: med.rxNormCui,
+        dosageForm: med.dosageForm || parsed.dosageForm,
+        dosageFormCategory: parsed.dosageFormCategory,
+        route: med.route || parsed.route,
+        strength: med.strength || parsed.strength,
+      };
+    });
+
+    return response.json(formatted);
   } catch (error) {
     console.error("Drug search failed:", error);
 
@@ -53,12 +69,18 @@ drugRouter.get("/:rxNormCui", async (request, response) => {
       });
     }
 
+    const parsed = parseRxNormConcept(medication.displayName);
+
     return response.json({
       displayName: medication.displayName,
       genericName: medication.genericName,
       brandNames: medication.brandNames ?? [],
       synonyms: medication.synonyms ?? [],
       rxNormCui: medication.rxNormCui,
+      dosageForm: medication.dosageForm || parsed.dosageForm,
+      dosageFormCategory: parsed.dosageFormCategory,
+      route: medication.route || parsed.route,
+      strength: medication.strength || parsed.strength,
       sourceIdentifiers: medication.sourceIdentifiers ?? [],
       sourceMetadata: medication.sourceMetadata ?? [],
       isActive: medication.isActive,

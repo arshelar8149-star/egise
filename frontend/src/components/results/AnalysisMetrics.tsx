@@ -63,7 +63,7 @@ export default function AnalysisMetrics({
           </p>
 
           <span className="text-xs text-[var(--egise-text-muted)]">
-            RxNorm SCDs
+            Medications analyzed
           </span>
         </div>
 
@@ -106,9 +106,6 @@ export default function AnalysisMetrics({
           </span>
         </div>
 
-        <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
-          Derived from n(n-1)/2 mapping
-        </p>
       </div>
 
       {/* DDInter Clinical Findings */}

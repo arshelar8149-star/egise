@@ -5,6 +5,8 @@ import {
   searchDrugs,
   type DrugInformation,
 } from "../api/client";
+import DosageFormVisual from "../components/common/DosageFormVisual";
+import { parseRxNormConcept } from "../lib/rxNormParser";
 import type { DrugSearchResult } from "../types";
 
 type DrugInformationPageProps = {
@@ -149,8 +151,8 @@ export default function DrugInformationPage({
         </h1>
 
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--egise-text-secondary)]">
-          Search the indexed AEGIS medication data and review the RxNorm
-          identifiers and source information available for a medication.
+          Search for a medication to view its identifiers, available
+          information, and evidence sources.
         </p>
       </div>
 
@@ -194,21 +196,29 @@ export default function DrugInformationPage({
             <div className="divide-y divide-[var(--egise-border)] overflow-hidden rounded-lg border border-[var(--egise-border)]">
               {results.map((drug) => (
                 <button
-                  key={drug._id}
+                  key={drug._id || drug.rxNormCui}
                   type="button"
                   onClick={() => handleSelectDrug(drug)}
                   className="flex w-full items-center justify-between gap-4 bg-[var(--egise-card)] px-4 py-3 text-left transition hover:bg-[var(--egise-card-hover)]"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[var(--egise-text)]">
-                      {drug.displayName}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <DosageFormVisual
+                      category={drug.dosageFormCategory}
+                      dosageForm={drug.dosageForm}
+                      size="sm"
+                    />
 
-                    {drug.genericName && (
-                      <p className="mt-0.5 text-xs text-[var(--egise-text-muted)]">
-                        {drug.genericName}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[var(--egise-text)]">
+                        {drug.displayName}
                       </p>
-                    )}
+
+                      {drug.genericName && (
+                        <p className="mt-0.5 text-xs text-[var(--egise-text-muted)]">
+                          {drug.genericName}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <span className="shrink-0 font-mono text-xs text-[var(--egise-text-muted)]">
@@ -244,50 +254,111 @@ export default function DrugInformationPage({
       )}
 
       {/* Drug details */}
-      {selectedDrug && !loadingDetails && (
-        <div className="space-y-5">
-          {/* Overview */}
-          <div className="overflow-hidden rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-sm">
-            <div className="border-b border-[var(--egise-border)] px-5 py-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--egise-primary)]">
-                Overview
-              </p>
+      {selectedDrug && !loadingDetails && (() => {
+        const parsed = parseRxNormConcept(selectedDrug.displayName);
+        const dosageForm = selectedDrug.dosageForm || parsed.dosageForm;
+        const dosageFormCategory =
+          selectedDrug.dosageFormCategory || parsed.dosageFormCategory;
+        const route = selectedDrug.route || parsed.route;
+        const strength = selectedDrug.strength || parsed.strength;
 
-              <h2 className="mt-1 text-xl font-bold text-[var(--egise-text)]">
-                {selectedDrug.displayName}
-              </h2>
-
-              {selectedDrug.genericName && (
-                <p className="mt-1 text-sm text-[var(--egise-text-secondary)]">
-                  Generic name: {selectedDrug.genericName}
+        return (
+          <div className="space-y-5">
+            {/* Overview */}
+            <div className="overflow-hidden rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-sm">
+              <div className="border-b border-[var(--egise-border)] px-5 py-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--egise-primary)]">
+                  Overview
                 </p>
-              )}
+
+                <h2 className="mt-1 text-xl font-bold text-[var(--egise-text)]">
+                  {selectedDrug.displayName}
+                </h2>
+
+                {selectedDrug.genericName && (
+                  <p className="mt-1 text-sm text-[var(--egise-text-secondary)]">
+                    Generic name: {selectedDrug.genericName}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-px bg-[var(--egise-border)] sm:grid-cols-2 lg:grid-cols-3">
+                <InformationCell
+                  label="RxNorm CUI"
+                  value={selectedDrug.rxNormCui ?? NOT_AVAILABLE}
+                  mono
+                />
+
+                <InformationCell
+                  label="Record status"
+                  value={
+                    typeof selectedDrug.isActive === "boolean"
+                      ? selectedDrug.isActive
+                        ? "Active"
+                        : "Inactive"
+                      : NOT_AVAILABLE
+                  }
+                />
+
+                <InformationCell
+                  label="Generic name"
+                  value={selectedDrug.genericName ?? NOT_AVAILABLE}
+                />
+              </div>
             </div>
 
-            <div className="grid gap-px bg-[var(--egise-border)] sm:grid-cols-2 lg:grid-cols-3">
-              <InformationCell
-                label="RxNorm CUI"
-                value={selectedDrug.rxNormCui ?? NOT_AVAILABLE}
-                mono
-              />
+            {/* Formulation & Administration */}
+            <div className="overflow-hidden rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-sm">
+              <div className="border-b border-[var(--egise-border)] px-5 py-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--egise-primary)]">
+                  Formulation & Route
+                </p>
 
-              <InformationCell
-                label="Record status"
-                value={
-                  typeof selectedDrug.isActive === "boolean"
-                    ? selectedDrug.isActive
-                      ? "Active"
-                      : "Inactive"
-                    : NOT_AVAILABLE
-                }
-              />
+                <h3 className="mt-1 text-base font-bold text-[var(--egise-text)]">
+                  Dosage Form & Administration
+                </h3>
+              </div>
 
-              <InformationCell
-                label="Generic name"
-                value={selectedDrug.genericName ?? NOT_AVAILABLE}
-              />
+              <div className="grid gap-px bg-[var(--egise-border)] sm:grid-cols-3">
+                {/* Dosage Form */}
+                <div className="bg-[var(--egise-card)] px-5 py-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--egise-text-muted)]">
+                    Dosage Form
+                  </p>
+
+                  <div className="mt-2 flex items-center gap-3">
+                    <DosageFormVisual
+                      category={dosageFormCategory}
+                      dosageForm={dosageForm}
+                      size="md"
+                      accessibleLabel={`${dosageForm || "Medication"} dosage form`}
+                    />
+
+                    <div>
+                      <p className="text-sm font-bold text-[var(--egise-text)]">
+                        {dosageForm || "Dosage form not established"}
+                      </p>
+                      <p className="text-[11px] text-[var(--egise-text-muted)]">
+                        {parsed.rawDoseForm || "Formulation not established"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Route */}
+                <InformationCell
+                  label="Route"
+                  value={route || "Route not established"}
+                />
+
+                {/* Strength */}
+                <InformationCell
+                  label="Strength"
+                  value={strength || NOT_AVAILABLE}
+                  mono={Boolean(strength)}
+                />
+              </div>
             </div>
-          </div>
 
           {/* Classification */}
           <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
@@ -426,7 +497,8 @@ export default function DrugInformationPage({
             </div>
           )}
         </div>
-      )}
+      );
+    })()}
 
       {/* Empty state */}
       {!selectedDrug && !loadingDetails && !searchStarted && (
@@ -452,8 +524,8 @@ export default function DrugInformationPage({
           </h2>
 
           <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[var(--egise-text-secondary)]">
-            Search the indexed medication records to view RxNorm identifiers,
-            names, source information, and available metadata.
+            Search for a medication to view its identifiers, names, available
+            information, and evidence sources.
           </p>
         </div>
       )}

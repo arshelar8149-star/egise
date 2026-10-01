@@ -1,5 +1,9 @@
 import { useState } from "react";
+
 import { findPairResultForPair } from "../../lib/utils";
+import { parseRxNormConcept } from "../../lib/rxNormParser";
+import { DosageFormSvgIcon } from "../common/DosageFormVisual";
+
 import type { Medication, PairResult } from "../../types";
 
 type InteractionNetworkProps = {
@@ -25,7 +29,6 @@ type NetworkEdge = {
   firstMed: Medication;
   secondMed: Medication;
   strokeColor: string;
-  strokeDash?: string;
   strokeWidth: number;
   label: string;
 };
@@ -78,16 +81,16 @@ export default function InteractionNetwork({
     );
   }
 
-  const width = 700;
-  const height = 520;
+  const width = 740;
+  const height = 540;
 
   const centerX = width / 2;
   const centerY = height / 2;
 
   const radius =
     medications.length === 2
-      ? 175
-      : Math.min(centerX, centerY) - 95;
+      ? 185
+      : Math.min(centerX, centerY) - 85;
 
   const nodePositions = medications.map((_, index) => {
     if (medications.length === 2) {
@@ -109,13 +112,12 @@ export default function InteractionNetwork({
   const edges: NetworkEdge[] = [];
 
   /*
-   * Each unique medication pair is evaluated.
+   * Every unique medication pair is evaluated.
    *
-   * An edge is drawn ONLY when:
-   * 1. DDInter evidence exists, or
-   * 2. TWOSIDES evidence exists.
-   *
-   * A pair without either source is intentionally not drawn.
+   * Network representation:
+   * - DDInter evidence -> severity-colored solid edge
+   * - TWOSIDES evidence -> blue solid edge
+   * - No supported evidence -> black solid edge
    */
 
   for (let i = 0; i < medications.length; i++) {
@@ -140,9 +142,7 @@ export default function InteractionNetwork({
        * DDInter classification takes visual precedence when available.
        */
       if (ddinter) {
-        const classification = getClassificationStyle(
-          ddinter.level,
-        );
+        const classification = getClassificationStyle(ddinter.level);
 
         edges.push({
           id: `${first.rxNormCui}-${second.rxNormCui}`,
@@ -164,8 +164,8 @@ export default function InteractionNetwork({
       }
 
       /*
-       * TWOSIDES is deliberately represented separately:
-       * blue dashed edge = pharmacovigilance signal.
+       * TWOSIDES is represented as a solid blue
+       * pharmacovigilance signal edge.
        */
       if (twosides) {
         edges.push({
@@ -180,11 +180,34 @@ export default function InteractionNetwork({
           firstMed: first,
           secondMed: second,
           strokeColor: "#0284c7",
-          strokeDash: "7 5",
           strokeWidth: 2.5,
           label: "TWOSIDES PV Signal",
         });
+
+        continue;
       }
+
+      /*
+       * No supported interaction evidence.
+       *
+       * The pair was evaluated, so represent it with
+       * a solid black line.
+       */
+      edges.push({
+        id: `${first.rxNormCui}-${second.rxNormCui}`,
+        startIndex: i,
+        endIndex: j,
+        startX: nodePositions[i].x,
+        startY: nodePositions[i].y,
+        endX: nodePositions[j].x,
+        endY: nodePositions[j].y,
+        pairResult,
+        firstMed: first,
+        secondMed: second,
+        strokeColor: "#000000",
+        strokeWidth: 2,
+        label: "No supported evidence identified",
+      });
     }
   }
 
@@ -199,9 +222,8 @@ export default function InteractionNetwork({
             </h3>
 
             <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--egise-text-secondary)]">
-              Each node represents a selected medication. Edges are drawn
-              only when the currently indexed AEGIS evidence supports a
-              relationship between two medications.
+              Each node represents a selected medication. Every evaluated
+              medication pair is shown in the network.
             </p>
           </div>
 
@@ -210,7 +232,7 @@ export default function InteractionNetwork({
               {edges.length}
             </span>{" "}
             <span className="text-[var(--egise-text-muted)]">
-              supported {edges.length === 1 ? "edge" : "edges"}
+              evaluated {edges.length === 1 ? "pair" : "pairs"}
             </span>
           </div>
         </div>
@@ -222,18 +244,6 @@ export default function InteractionNetwork({
           viewBox={`0 0 ${width} ${height}`}
           className="h-auto w-full max-w-3xl select-none"
         >
-          {/* Subtle guide circle */}
-          <circle
-            cx={centerX}
-            cy={centerY}
-            r={radius}
-            fill="none"
-            stroke="currentColor"
-            className="text-[var(--egise-border)]"
-            strokeDasharray="3 7"
-            strokeWidth={1}
-          />
-
           {/* Edges */}
           {edges.map((edge) => {
             const isHovered =
@@ -241,15 +251,17 @@ export default function InteractionNetwork({
               hoveredNodeIndex === edge.startIndex ||
               hoveredNodeIndex === edge.endIndex;
 
+            const showLabel = hoveredEdgeId === edge.id;
+
             const midX = (edge.startX + edge.endX) / 2;
             const midY = (edge.startY + edge.endY) / 2;
 
             const labelWidth =
-              edge.label.length > 28
-                ? 185
+              edge.label.length > 30
+                ? 195
                 : edge.label.length > 20
-                  ? 155
-                  : 130;
+                  ? 165
+                  : 145;
 
             return (
               <g
@@ -287,37 +299,38 @@ export default function InteractionNetwork({
                       ? edge.strokeWidth + 1.5
                       : edge.strokeWidth
                   }
-                  strokeDasharray={edge.strokeDash}
                   strokeOpacity={isHovered ? 1 : 0.82}
                 />
 
-                {/* Edge label */}
-                <g
-                  transform={`translate(${midX}, ${midY})`}
-                  pointerEvents="none"
-                >
-                  <rect
-                    x={-labelWidth / 2}
-                    y="-12"
-                    width={labelWidth}
-                    height="24"
-                    rx="6"
-                    fill="var(--egise-card)"
-                    stroke={edge.strokeColor}
-                    strokeWidth={isHovered ? 1.8 : 1}
-                  />
-
-                  <text
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="currentColor"
-                    className="text-[var(--egise-text-secondary)]"
-                    fontSize="9"
-                    fontWeight="600"
+                {/* Edge label - shown only while hovering */}
+                {showLabel && (
+                  <g
+                    transform={`translate(${midX}, ${midY})`}
+                    pointerEvents="none"
                   >
-                    {edge.label}
-                  </text>
-                </g>
+                    <rect
+                      x={-labelWidth / 2}
+                      y="-12"
+                      width={labelWidth}
+                      height="24"
+                      rx="6"
+                      fill="var(--egise-card)"
+                      stroke={edge.strokeColor}
+                      strokeWidth="1.8"
+                    />
+
+                    <text
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="currentColor"
+                      className="text-[var(--egise-text-secondary)]"
+                      fontSize="9"
+                      fontWeight="600"
+                    >
+                      {edge.label}
+                    </text>
+                  </g>
+                )}
               </g>
             );
           })}
@@ -340,6 +353,29 @@ export default function InteractionNetwork({
             const highlighted =
               isHovered || isConnectedToHoveredEdge;
 
+            const parsed = parseRxNormConcept(med.name);
+            const drugName =
+              parsed.cleanDrugName || med.genericName || med.name;
+            const dosageForm = med.dosageForm || parsed.dosageForm;
+            const route = med.route || parsed.route;
+            const strength = med.strength || parsed.strength;
+            const category =
+              med.dosageFormCategory || parsed.dosageFormCategory || "Other";
+
+            const formBadge = dosageForm
+              ? route
+                ? `${dosageForm} • ${route}`
+                : dosageForm
+              : "Dosage form not established";
+
+            const displayDrugName =
+              drugName.length > 21
+                ? `${drugName.slice(0, 19)}…`
+                : drugName;
+
+            const cardWidth = 146;
+            const cardHeight = 88;
+
             return (
               <g
                 key={med.rxNormCui}
@@ -353,60 +389,126 @@ export default function InteractionNetwork({
                 }
                 onClick={() => onSelectDrug?.(med)}
               >
-                {/* Node */}
-                <circle
-                  r={highlighted ? 29 : 25}
+                <title>{`${drugName}${strength ? ` ${strength}` : ""} - ${formBadge}`}</title>
+
+                {/* Node Card Container */}
+                <rect
+                  x={-cardWidth / 2}
+                  y={-cardHeight / 2}
+                  width={cardWidth}
+                  height={cardHeight}
+                  rx="12"
                   fill="var(--egise-card)"
                   stroke={
                     highlighted
                       ? "var(--egise-primary)"
-                      : "var(--egise-border-strong)"
+                      : "var(--egise-border)"
                   }
-                  strokeWidth={highlighted ? 3 : 2}
+                  strokeWidth={highlighted ? 2.5 : 1.5}
+                  className="transition-all duration-150"
+                  style={{
+                    filter: highlighted
+                      ? "drop-shadow(0 6px 14px rgba(0, 0, 0, 0.14))"
+                      : "drop-shadow(0 2px 5px rgba(0, 0, 0, 0.06))",
+                  }}
                 />
 
-                {/* Node identifier */}
+                {/* Rx Index Pill Badge */}
+                <g transform={`translate(${cardWidth / 2 - 24}, ${-cardHeight / 2 + 10})`}>
+                  <rect
+                    x="-6"
+                    y="-5"
+                    width="26"
+                    height="14"
+                    rx="4"
+                    fill="var(--egise-primary)"
+                    fillOpacity="0.12"
+                  />
+                  <text
+                    x="7"
+                    y="5"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="var(--egise-primary)"
+                    fontSize="8.5"
+                    fontWeight="700"
+                  >
+                    Rx{index + 1}
+                  </text>
+                </g>
+
+                {/* Dosage-form visual Icon */}
+                <g transform="translate(-13, -34)">
+                  <svg
+                    width="26"
+                    height="26"
+                    viewBox="0 0 24 24"
+                    className="text-[var(--egise-primary)]"
+                  >
+                    <DosageFormSvgIcon
+                      category={category}
+                      dosageForm={dosageForm}
+                      accessibleLabel={`${dosageForm || "Medication"} dosage form`}
+                    />
+                  </svg>
+                </g>
+
+                {/* Drug Name */}
                 <text
+                  x="0"
+                  y="4"
                   textAnchor="middle"
                   dominantBaseline="middle"
                   fill="currentColor"
-                  className="text-[var(--egise-primary)]"
-                  fontSize="12"
+                  className="text-[var(--egise-text)]"
+                  fontSize="11"
                   fontWeight="700"
                 >
-                  Rx{index + 1}
+                  {displayDrugName}
                 </text>
 
-                {/* Drug name */}
-                <g
-                  transform={`translate(0, ${
-                    pos.y > centerY ? 40 : -40
-                  })`}
-                >
-                  <rect
-                    x="-75"
-                    y="-11"
-                    width="150"
-                    height="22"
-                    rx="5"
-                    fill="var(--egise-card)"
-                    stroke="var(--egise-border)"
-                    strokeWidth="1"
-                  />
-
+                {/* Strength */}
+                {strength ? (
                   <text
+                    x="0"
+                    y="19"
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    fill="currentColor"
-                    className="text-[var(--egise-text-secondary)]"
+                    fill="var(--egise-primary)"
                     fontSize="9.5"
                     fontWeight="600"
                   >
-                    {med.name.length > 23
-                      ? `${med.name.slice(0, 21)}…`
-                      : med.name}
+                    {strength}
                   </text>
-                </g>
+                ) : (
+                  <text
+                    x="0"
+                    y="19"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="var(--egise-text-muted)"
+                    fontSize="8.5"
+                    fontWeight="500"
+                  >
+                    Strength not established
+                  </text>
+                )}
+
+                {/* Dosage Form & Route */}
+                <text
+                  x="0"
+                  y="33"
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="currentColor"
+                  className="text-[var(--egise-text-secondary)]"
+                  fontSize="8.5"
+                  fontWeight="500"
+                >
+                  {formBadge.length > 25
+                    ? `${formBadge.slice(0, 23)}…`
+                    : formBadge}
+                </text>
               </g>
             );
           })}
@@ -460,10 +562,19 @@ export default function InteractionNetwork({
 
               {/* TWOSIDES */}
               <div className="flex items-center gap-2">
-                <span className="w-7 border-t-2 border-dashed border-sky-600" />
+                <span className="h-2.5 w-7 rounded-full bg-sky-600" />
 
                 <span className="text-[11px] text-[var(--egise-text-secondary)]">
                   TWOSIDES PV Signal
+                </span>
+              </div>
+
+              {/* No supported evidence */}
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-7 rounded-full bg-black" />
+
+                <span className="text-[11px] text-[var(--egise-text-secondary)]">
+                  Pair evaluated; no supported interaction evidence identified
                 </span>
               </div>
             </div>
@@ -474,10 +585,10 @@ export default function InteractionNetwork({
               <strong className="font-semibold text-[var(--egise-primary)]">
                 Important:
               </strong>{" "}
-              every medication pair is evaluated. Pairs without supported
-              DDInter or TWOSIDES evidence do not receive an edge. Therefore,
-              an absent edge should not be interpreted as proof that no
-              interaction exists.
+              every medication pair is evaluated. A black line means that the
+              pair was evaluated but no supported interaction evidence was
+              identified in the currently indexed sources. It should not be
+              interpreted as proof that no interaction exists.
             </p>
           </div>
         </div>

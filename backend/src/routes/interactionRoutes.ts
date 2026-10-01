@@ -4,6 +4,8 @@ import { DrugPairSummaryModel } from "../models/drugPairSummary.js";
 import { ClinicalInteractionExplanationModel } from "../models/clinicalInteractionExplanation.js";
 import { RxNormDrugIngredientModel } from "../models/rxNormDrugIngredient.js";
 import { DDInterInteractionModel } from "../models/ddinterInteraction.js";
+import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
+import { buildInteractionExplanation } from "../services/interactionExplanationService.js";
 
 const interactionRouter = Router();
 
@@ -241,6 +243,17 @@ interactionRouter.post("/check", async (request, response) => {
             .lean()
         : [];
 
+    const dailyMedEvidence =
+      uniqueIngredientIds.length > 0
+        ? await DailyMedEvidenceModel.find({
+            ingredientRxNormCui: {
+              $in: uniqueIngredientIds,
+            },
+          })
+            .select("-__v")
+            .lean()
+        : [];
+
     /*
      * =====================================================
      * 5. Resolve ingredient names
@@ -332,8 +345,7 @@ interactionRouter.post("/check", async (request, response) => {
             },
           ],
           isActive: true,
-        })
-          .lean<DDInterRecord | null>();
+        }).lean<DDInterRecord | null>();
 
       if (!ddinter) {
         continue;
@@ -377,7 +389,7 @@ interactionRouter.post("/check", async (request, response) => {
       secondMedicationIngredients: string[];
       interaction?: (typeof interactions)[number];
       ddinterInteraction?: DDInterRecord;
-      clinicalExplanation?: (typeof clinicalExplanations)[number];
+      clinicalExplanation?: unknown;
     }> = [];
 
     for (
@@ -416,6 +428,10 @@ interactionRouter.post("/check", async (request, response) => {
 
         let matchingClinicalExplanation:
           | (typeof clinicalExplanations)[number]
+          | undefined;
+
+        let synthesizedExplanation:
+          | ReturnType<typeof buildInteractionExplanation>
           | undefined;
 
         /*
@@ -464,10 +480,26 @@ interactionRouter.post("/check", async (request, response) => {
             }
 
             /*
+             * DailyMed evidence specific to this
+             * ingredient pair.
+             */
+
+            const evidenceForPair =
+              dailyMedEvidence.filter(
+                (evidence) =>
+                  evidence.ingredientRxNormCui ===
+                    firstIngredientCui ||
+                  evidence.ingredientRxNormCui ===
+                    secondIngredientCui,
+              );
+
+            /*
+             * =================================================
              * DDInter
              *
-             * Match using the same normalized,
-             * unordered name-pair key used above.
+             * Resolve DDInter BEFORE generating the
+             * synthesized explanation.
+             * =================================================
              */
 
             if (!matchingDDInter) {
@@ -497,6 +529,26 @@ interactionRouter.post("/check", async (request, response) => {
                   );
               }
             }
+
+            /*
+             * =================================================
+             * Build synthesized explanation
+             *
+             * IMPORTANT:
+             * This happens AFTER matchingDDInter is resolved.
+             * =================================================
+             */
+
+            synthesizedExplanation =
+              buildInteractionExplanation(
+                firstIngredientCui,
+                secondIngredientCui,
+                matchingDDInter,
+                evidenceForPair as Parameters<
+                  typeof buildInteractionExplanation
+                >[3],
+                ingredientNames,
+              );
           }
         }
 
@@ -520,6 +572,7 @@ interactionRouter.post("/check", async (request, response) => {
             matchingDDInter,
 
           clinicalExplanation:
+            synthesizedExplanation ??
             matchingClinicalExplanation,
         });
       }
@@ -545,6 +598,8 @@ interactionRouter.post("/check", async (request, response) => {
       ddinterInteractions,
 
       clinicalExplanations,
+
+      dailyMedEvidence,
 
       pairResults,
     });

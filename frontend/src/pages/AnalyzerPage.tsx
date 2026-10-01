@@ -50,10 +50,8 @@ export default function AnalyzerPage({
         </h1>
 
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--egise-text-secondary)]">
-          Search and assemble a multi-drug regimen from the standardized RxNorm
-          clinical drug vocabulary. The analyzer computes all $n(n-1)/2$
-          combinatorial pairs and cross-checks them against TWOSIDES and DDInter
-          evidence databases.
+          Search and select medications to check for potential drug
+          interactions.
         </p>
       </div>
 
@@ -78,9 +76,8 @@ export default function AnalyzerPage({
               </span>
 
               <p className="mt-1">
-                Enter drug brand or generic names (e.g. &ldquo;Warfarin&rdquo;,
-                &ldquo;Aspirin&rdquo;, &ldquo;Atorvastatin&rdquo;). Items are
-                indexed from RxNorm Clinical Drug (SCD) concepts.
+                Search by medication brand or generic name, then select the
+                medication you want to analyze.
               </p>
             </div>
           </div>
@@ -150,11 +147,11 @@ export default function AnalyzerPage({
                 </span>
               ) : (
                 <span>
-                  Ready to compute{" "}
+                  Ready to check{" "}
                   <strong className="font-semibold text-[var(--egise-text)]">
-                    {pairCount} unique pairwise combinations
+                    {pairCount} medication pairs
                   </strong>{" "}
-                  across {count} drugs.
+                  across {count} selected medications.
                 </span>
               )}
             </div>
