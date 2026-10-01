@@ -9,10 +9,18 @@ import type {
 
 export function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
+
   if (typeof envUrl === "string" && envUrl.trim().length > 0) {
     return envUrl.trim().replace(/\/+$/, "");
   }
-  return "http://localhost:3000";
+
+  const hostname = window.location.hostname;
+
+  if (hostname === "localhost" || hostname === "127.0.0.1") {
+    return "http://localhost:3000";
+  }
+
+  return "https://egise.onrender.com";
 }
 
 export function getRiskLevel(interaction?: InteractionResult): RiskLevel {
