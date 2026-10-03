@@ -4,6 +4,8 @@ import { RxNormIngredientModel } from "../models/rxNormIngredient.js";
 
 const DAILYMED_BASE_URL =
   "https://dailymed.nlm.nih.gov/dailymed/services/v2";
+const RXNORM_REST_BASE_URL = "https://rxnav.nlm.nih.gov/REST";
+const MAX_LABELS_PER_INGREDIENT = 8;
 
 export type DailyMedLabel = {
   setId: string;
@@ -24,6 +26,10 @@ type DailyMedSearchResponse = {
     published_date?: string;
     effective_time?: string;
   }>;
+};
+
+type RxNormNameSearchResponse = {
+  idGroup?: { rxnormId?: string[] };
 };
 
 const xmlParser = new XMLParser({
@@ -61,6 +67,7 @@ async function resolveCanonicalIngredient(
  */
 export async function findDailyMedLabelsByRxCui(
   rxNormCui: string,
+  ingredientName?: string,
 ): Promise<DailyMedLabel[]> {
   const normalizedCui = rxNormCui.trim();
 
@@ -68,21 +75,15 @@ export async function findDailyMedLabelsByRxCui(
     return [];
   }
 
-  const url = new URL(`${DAILYMED_BASE_URL}/spls.json`);
-  url.searchParams.set("rxcui", normalizedCui);
-
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(
-      `DailyMed request failed: ${response.status} ${response.statusText}`,
-    );
-  }
-
-  const payload =
-    (await response.json()) as DailyMedSearchResponse;
-
-  return (payload.data ?? [])
+  const labelsFor = async (cui: string): Promise<DailyMedLabel[]> => {
+    const url = new URL(`${DAILYMED_BASE_URL}/spls.json`);
+    url.searchParams.set("rxcui", cui);
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`DailyMed request failed: ${response.status} ${response.statusText}`);
+    }
+    const payload = (await response.json()) as DailyMedSearchResponse;
+    return (payload.data ?? [])
     .map((label) => ({
       setId: label.setid ?? "",
       title: label.title ?? "",
@@ -90,6 +91,27 @@ export async function findDailyMedLabelsByRxCui(
       effectiveTime: label.effective_time,
     }))
     .filter((label) => label.setId);
+  };
+
+  const directLabels = await labelsFor(normalizedCui);
+  if (directLabels.length || !ingredientName?.trim()) return directLabels;
+
+  // Project RxNorm ingredient identifiers may predate the concepts currently
+  // indexed by DailyMed. Resolve by the canonical ingredient name as a generic
+  // fallback, then retry DailyMed using each current RxNorm concept.
+  const nameUrl = new URL(`${RXNORM_REST_BASE_URL}/rxcui.json`);
+  nameUrl.searchParams.set("name", ingredientName.trim());
+  nameUrl.searchParams.set("search", "1");
+  nameUrl.searchParams.set("tty", "IN");
+  const nameResponse = await fetch(nameUrl);
+  if (!nameResponse.ok) {
+    throw new Error(`RxNorm name lookup failed: ${nameResponse.status} ${nameResponse.statusText}`);
+  }
+  const namePayload = (await nameResponse.json()) as RxNormNameSearchResponse;
+  const currentCuis = [...new Set(namePayload.idGroup?.rxnormId ?? [])]
+    .filter((cui) => cui && cui !== normalizedCui);
+  const resolved = await Promise.all(currentCuis.map(labelsFor));
+  return [...new Map(resolved.flat().map((label) => [label.setId, label])).values()];
 }
 
 /**
@@ -136,52 +158,67 @@ export async function fetchAndCacheDailyMedEvidence(
     return;
   }
 
-  const ingredient = await resolveCanonicalIngredient(requestedCui, requestedName);
-  if (!ingredient) {
-    throw new Error(`Unable to resolve active RxNorm ingredient for ${requestedName} (${requestedCui}).`);
-  }
+  const ingredient = await resolveCanonicalIngredient(requestedCui, requestedName) ?? {
+    // Interaction route mappings already provide canonical ingredient CUIs and
+    // names. Use those authoritative values if the auxiliary ingredient catalog
+    // has not been populated on this deployment.
+    rxNormCui: requestedCui,
+    ingredientName: requestedName,
+  };
   const normalizedCui = ingredient.rxNormCui;
   const normalizedName = ingredient.ingredientName;
 
-  const labels = await findDailyMedLabelsByRxCui(normalizedCui);
+  const labels = (await findDailyMedLabelsByRxCui(normalizedCui, normalizedName))
+    .sort((a, b) => {
+      const dateA = Date.parse(a.publishedDate ?? a.effectiveTime ?? "") || 0;
+      const dateB = Date.parse(b.publishedDate ?? b.effectiveTime ?? "") || 0;
+      return dateB - dateA;
+    })
+    .slice(0, MAX_LABELS_PER_INGREDIENT);
 
   if (labels.length === 0) {
     return;
   }
 
-  for (const label of labels) {
-    const existingEvidence =
-      await DailyMedEvidenceModel.findOne({
+  await Promise.all(labels.map(async (label) => {
+    const existingEvidence = await DailyMedEvidenceModel.findOne({
         ingredientRxNormCui: normalizedCui,
         setId: label.setId,
-      });
+      }).select("publishedDate sections").lean();
 
-    if (existingEvidence) {
-      continue;
+    if (
+      existingEvidence &&
+      existingEvidence.publishedDate === label.publishedDate &&
+      existingEvidence.sections?.length
+    ) {
+      return;
     }
 
     const xml = await fetchDailyMedLabelXml(label.setId);
     const sections = extractDailyMedSections(xml);
 
     if (sections.length === 0) {
-      continue;
+      return;
     }
 
-    await DailyMedEvidenceModel.create({
-      ingredientRxNormCui: normalizedCui,
-      ingredientName: normalizedName,
-      setId: label.setId,
-      labelTitle: label.title,
-      publishedDate: label.publishedDate,
-      sections,
-      source: {
-        sourceName: "DailyMed",
-        sourceUrl:
-          `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${label.setId}`,
-        retrievedAt: new Date(),
+    await DailyMedEvidenceModel.updateOne(
+      { ingredientRxNormCui: normalizedCui, setId: label.setId },
+      {
+        $set: {
+          ingredientName: normalizedName,
+          labelTitle: label.title,
+          publishedDate: label.publishedDate,
+          sections,
+          source: {
+            sourceName: "DailyMed",
+            sourceUrl: `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${label.setId}`,
+            retrievedAt: new Date(),
+          },
+        },
       },
-    });
-  }
+      { upsert: true },
+    );
+  }));
 }
 
 /**

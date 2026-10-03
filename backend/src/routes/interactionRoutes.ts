@@ -6,6 +6,7 @@ import { RxNormDrugIngredientModel } from "../models/rxNormDrugIngredient.js";
 import { DDInterInteractionModel } from "../models/ddinterInteraction.js";
 import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
 import { buildInteractionExplanation } from "../services/interactionExplanationService.js";
+import { fetchAndCacheDailyMedEvidence } from "../services/dailymedService.js";
 
 const interactionRouter = Router();
 
@@ -243,17 +244,6 @@ interactionRouter.post("/check", async (request, response) => {
             .lean()
         : [];
 
-    const dailyMedEvidence =
-      uniqueIngredientIds.length > 0
-        ? await DailyMedEvidenceModel.find({
-            ingredientRxNormCui: {
-              $in: uniqueIngredientIds,
-            },
-          })
-            .select("-__v")
-            .lean()
-        : [];
-
     /*
      * =====================================================
      * 5. Resolve ingredient names
@@ -289,6 +279,32 @@ interactionRouter.post("/check", async (request, response) => {
         );
       }
     }
+
+    // Refresh the bounded set of current DailyMed labels for selected ingredients.
+    // The service skips unchanged SPL versions and caches newly published labels.
+    // Failures are best-effort so DDInter results can still be returned while
+    // unsupported clinical fields stay explicit.
+    await Promise.all(
+      uniqueIngredientIds
+        .map(async (ingredientId) => {
+          const ingredientName = ingredientNames.get(ingredientId);
+          if (!ingredientName) return;
+          try {
+            await fetchAndCacheDailyMedEvidence(ingredientId, ingredientName);
+          } catch (error) {
+            console.warn(`DailyMed evidence refresh failed for ingredient ${ingredientId}:`, error);
+          }
+        }),
+    );
+
+    const dailyMedEvidence =
+      uniqueIngredientIds.length > 0
+        ? await DailyMedEvidenceModel.find({
+            ingredientRxNormCui: { $in: uniqueIngredientIds },
+          })
+            .select("-__v")
+            .lean()
+        : [];
 
     /*
      * =====================================================
@@ -584,6 +600,43 @@ interactionRouter.post("/check", async (request, response) => {
      * =====================================================
      */
 
+    const citedDailyMedText = new Map<string, Set<string>>();
+    for (const pairResult of pairResults) {
+      const explanation = pairResult.clinicalExplanation as {
+        answers?: Record<string, { answer?: string; evidence?: Array<{
+          sourceName?: string;
+          sourceUrl?: string;
+          sourceSection?: string;
+        }> }>;
+      } | undefined;
+      for (const answer of Object.values(explanation?.answers ?? {})) {
+        const text = answer.answer?.trim();
+        if (!text || text === "Not established in the available evidence.") continue;
+        for (const ref of answer.evidence ?? []) {
+          if (ref.sourceName !== "DailyMed" || !ref.sourceUrl || !ref.sourceSection) continue;
+          let setId: string | null = null;
+          try {
+            setId = new URL(ref.sourceUrl).searchParams.get("setid");
+          } catch {
+            // Ignore malformed URLs that cannot identify a cached label.
+          }
+          if (!setId) continue;
+          const key = `${setId}|${ref.sourceSection}`;
+          const texts = citedDailyMedText.get(key) ?? new Set<string>();
+          texts.add(text);
+          citedDailyMedText.set(key, texts);
+        }
+      }
+    }
+
+    const compactDailyMedEvidence = dailyMedEvidence.map((record) => ({
+      ...record,
+      sections: record.sections.flatMap((section) => {
+        const snippets = citedDailyMedText.get(`${record.setId}|${section.title}`);
+        return snippets?.size ? [{ ...section, text: [...snippets].join(" ") }] : [];
+      }),
+    }));
+
     return response.json({
       selectedScdIds,
 
@@ -599,7 +652,7 @@ interactionRouter.post("/check", async (request, response) => {
 
       clinicalExplanations,
 
-      dailyMedEvidence,
+      dailyMedEvidence: compactDailyMedEvidence,
 
       pairResults,
     });
