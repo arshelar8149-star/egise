@@ -50,16 +50,16 @@ drugRouter.get("/search", async (request, response) => {
 
 drugRouter.get("/:rxNormCui", async (request, response) => {
   try {
-    const rxNormCui = String(request.params.rxNormCui ?? "").trim();
+    const identifier = String(request.params.rxNormCui ?? "").trim();
 
-    if (!rxNormCui) {
+    if (!identifier) {
       return response.status(400).json({
         message: "RxNorm CUI is required.",
       });
     }
 
     const medication = await DrugModel.findOne({
-      rxNormCui,
+      $or: [{ rxNormCui: identifier }, { rxAui: identifier }],
     }).lean();
 
     if (!medication) {
@@ -77,6 +77,7 @@ drugRouter.get("/:rxNormCui", async (request, response) => {
       brandNames: medication.brandNames ?? [],
       synonyms: medication.synonyms ?? [],
       rxNormCui: medication.rxNormCui,
+      rxAui: medication.rxAui,
       dosageForm: medication.dosageForm || parsed.dosageForm,
       dosageFormCategory: parsed.dosageFormCategory,
       route: medication.route || parsed.route,

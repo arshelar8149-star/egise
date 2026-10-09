@@ -38,7 +38,9 @@ type Relationship = {
 
 type Mapping = {
   drugRxNormCui: string;
+  drugRxAui?: string;
   ingredientRxNormCui: string;
+  ingredientRxAui?: string;
   drugName: string;
   ingredientName: string;
 };
@@ -55,20 +57,20 @@ function loadRxNormConcepts(): {
   for (const line of fs.readFileSync(rxNormConsoPath, "utf8").split(/\r?\n/)) {
     if (!line) continue;
     const fields = line.split("|");
-    // This import's RxNorm release uses RXCUI at [7], with RRF CUI at [0].
+    // In RXNCONSO.RRF, canonical RXCUI is at [0] and RXAUI is at [7].
     const cui = fields[0];
-    const rxNormCui = fields[7];
-    const aui = fields[8];
+    const aui = fields[7];
     const source = fields[11];
     const tty = fields[12];
     const name = fields[14];
-    if (source !== "RXNORM" || !cui || !rxNormCui || !aui || !tty) continue;
+    const suppress = fields[16];
+    if (source !== "RXNORM" || !cui || !aui || !tty || suppress === "O" || suppress === "Y") continue;
 
-    const concept: Concept = { cui, rxNormCui, aui, tty, name };
+    const concept: Concept = { cui, rxNormCui: cui, aui, tty, name };
     if (!conceptsByCui.has(cui)) conceptsByCui.set(cui, concept);
     conceptsByAui.set(aui, concept);
-    if (!conceptsByRxNormCui.has(rxNormCui)) {
-      conceptsByRxNormCui.set(rxNormCui, concept);
+    if (!conceptsByRxNormCui.has(cui)) {
+      conceptsByRxNormCui.set(cui, concept);
     }
   }
 
@@ -97,11 +99,14 @@ function buildMappings(
     if (!line) continue;
     const fields = line.split("|");
     if (fields[10] !== "RXNORM") continue;
+    // Route endpoints by STYPE: AUI uses fields[1]/fields[5], CUI uses fields[0]/fields[4]
+    const sourceId = fields[2] === "AUI" ? fields[1] : fields[0];
+    const targetId = fields[6] === "AUI" ? fields[5] : fields[4];
     relationships.push({
-      source: fields[0],
+      source: sourceId,
       sourceType: fields[2],
       name: fields[7],
-      target: fields[4],
+      target: targetId,
       targetType: fields[6],
     });
   }
@@ -111,10 +116,12 @@ function buildMappings(
   const mappings = new Map<string, Mapping>();
   const addMapping = (drug: Concept, ingredient: Concept) => {
     if (!["SCD", "SBD"].includes(drug.tty) || ingredient.tty !== "IN") return;
-    const key = `${drug.rxNormCui}|${ingredient.rxNormCui}`;
+    const key = `${drug.cui}|${ingredient.cui}`;
     mappings.set(key, {
-      drugRxNormCui: drug.rxNormCui,
-      ingredientRxNormCui: ingredient.rxNormCui,
+      drugRxNormCui: drug.cui,
+      drugRxAui: drug.aui,
+      ingredientRxNormCui: ingredient.cui,
+      ingredientRxAui: ingredient.aui,
       drugName: drug.name,
       ingredientName: ingredient.name,
     });
@@ -227,11 +234,14 @@ async function importDrugIngredients(): Promise<void> {
   console.log(`Active mappings after import: ${after}`);
 }
 
-void importDrugIngredients()
-  .catch((error) => {
-    console.error("RxNorm drug → ingredient import failed:", error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await mongoose.disconnect();
-  });
+// NOTE: Do not invoke automatically against production.
+if (process.env.RUN_PRODUCTION_IMPORTER === "true") {
+  void importDrugIngredients()
+    .catch((error) => {
+      console.error("RxNorm drug → ingredient import failed:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await mongoose.disconnect();
+    });
+}

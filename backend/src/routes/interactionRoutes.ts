@@ -213,10 +213,21 @@ interactionRouter.post("/check", async (request, response) => {
      * =====================================================
      */
 
+    const twosidesQueryPairs = interactionPairs.flatMap((pair) => [
+      {
+        firstRxNormCui: pair.firstRxNormCui,
+        secondRxNormCui: pair.secondRxNormCui,
+      },
+      {
+        firstRxNormCui: pair.secondRxNormCui,
+        secondRxNormCui: pair.firstRxNormCui,
+      },
+    ]);
+
     const interactions =
-      interactionPairs.length > 0
+      twosidesQueryPairs.length > 0
         ? await DrugPairSummaryModel.find({
-            $or: interactionPairs,
+            $or: twosidesQueryPairs,
           })
             .select("-__v")
             .lean()
@@ -228,17 +239,21 @@ interactionRouter.post("/check", async (request, response) => {
      * =====================================================
      */
 
+    const clinicalExplanationQueryPairs = interactionPairs.flatMap((pair) => [
+      {
+        firstIngredientRxNormCui: pair.firstRxNormCui,
+        secondIngredientRxNormCui: pair.secondRxNormCui,
+      },
+      {
+        firstIngredientRxNormCui: pair.secondRxNormCui,
+        secondIngredientRxNormCui: pair.firstRxNormCui,
+      },
+    ]);
+
     const clinicalExplanations =
-      interactionPairs.length > 0
+      clinicalExplanationQueryPairs.length > 0
         ? await ClinicalInteractionExplanationModel.find({
-            $or: interactionPairs.map(
-              (pair) => ({
-                firstIngredientRxNormCui:
-                  pair.firstRxNormCui,
-                secondIngredientRxNormCui:
-                  pair.secondRxNormCui,
-              }),
-            ),
+            $or: clinicalExplanationQueryPairs,
           })
             .select("-__v")
             .lean()
@@ -473,10 +488,14 @@ interactionRouter.post("/check", async (request, response) => {
               matchingInteraction =
                 interactions.find(
                   (interaction) =>
-                    interaction.firstRxNormCui ===
+                    (interaction.firstRxNormCui ===
                       firstIngredientCui &&
                     interaction.secondRxNormCui ===
-                      secondIngredientCui,
+                      secondIngredientCui) ||
+                    (interaction.firstRxNormCui ===
+                      secondIngredientCui &&
+                    interaction.secondRxNormCui ===
+                      firstIngredientCui),
                 );
             }
 
@@ -488,10 +507,14 @@ interactionRouter.post("/check", async (request, response) => {
               matchingClinicalExplanation =
                 clinicalExplanations.find(
                   (explanation) =>
-                    explanation.firstIngredientRxNormCui ===
+                    (explanation.firstIngredientRxNormCui ===
                       firstIngredientCui &&
                     explanation.secondIngredientRxNormCui ===
-                      secondIngredientCui,
+                      secondIngredientCui) ||
+                    (explanation.firstIngredientRxNormCui ===
+                      secondIngredientCui &&
+                    explanation.secondIngredientRxNormCui ===
+                      firstIngredientCui),
                 );
             }
 

@@ -33,6 +33,7 @@ const drugSchema = new Schema(
     brandNames: { type: [String], default: [] },
     synonyms: { type: [String], default: [] },
     rxNormCui: { type: String, trim: true },
+    rxAui: { type: String, trim: true },
     dosageForm: { type: String, trim: true },
     route: { type: String, trim: true },
     strength: { type: String, trim: true },
@@ -50,6 +51,7 @@ const drugSchema = new Schema(
 );
 
 drugSchema.index({ rxNormCui: 1 }, { unique: true, sparse: true });
+drugSchema.index({ rxAui: 1 }, { sparse: true });
 drugSchema.index({ normalizedName: 1 });
 drugSchema.index({
   displayName: "text",
