@@ -69,10 +69,10 @@ export default function Navbar({
     };
   }, [mobileMenuOpen]);
 
-  // Close drawer if viewport expands to desktop width (>= 1024px)
+  // Close drawer if viewport expands to desktop width (>= 1280px)
   useEffect(() => {
     function handleResize() {
-      if (window.innerWidth >= 1024) {
+      if (window.innerWidth >= 1280) {
         setMobileMenuOpen(false);
       }
     }
@@ -125,7 +125,7 @@ export default function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[var(--egise-border)] bg-[var(--egise-card)]/95 backdrop-blur-md">
-      <div className="mx-auto flex w-full max-w-screen-2xl items-center justify-between px-3 py-2.5 sm:px-6 lg:px-4 xl:px-6 2xl:px-8">
+      <div className="mx-auto flex w-full max-w-[1720px] items-center justify-between px-3 py-2 sm:px-5 lg:px-4 xl:px-5 2xl:px-6">
         {/* Brand */}
         <a
           href={VIEW_ROUTES.home}
@@ -133,7 +133,7 @@ export default function Navbar({
             e.preventDefault();
             handleSelect("home");
           }}
-          className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-lg p-1"
+          className="flex shrink-0 cursor-pointer items-center gap-2.5 text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-lg p-1"
           aria-label="Go to AEGIS home"
         >
           {/* Actual AEGIS Logo */}
@@ -156,15 +156,15 @@ export default function Navbar({
               </span>
             </div>
 
-            <p className="hidden truncate text-xs font-medium text-[var(--egise-text-muted)] sm:block">
+            <p className="hidden text-xs font-medium whitespace-nowrap text-[var(--egise-text-muted)] sm:block">
               Drug Interaction &amp; Polypharmacy Platform
             </p>
           </div>
         </a>
 
-        {/* Desktop navigation: functional and non-overflowing at 1024px (lg), 1280px (xl), and 1366px */}
+        {/* Desktop navigation: functional, non-wrapping and non-overflowing across all viewports */}
         <nav
-          className="hidden items-center gap-1 lg:flex xl:gap-1.5 2xl:gap-2"
+          className="hidden items-center gap-0.5 xl:flex xl:gap-1 min-[1400px]:gap-1.5 2xl:gap-2"
           aria-label="Main navigation"
         >
           {navItems.map((item) => {
@@ -177,10 +177,10 @@ export default function Navbar({
                 <span
                   key={item.id}
                   aria-disabled="true"
-                  className="relative flex cursor-not-allowed items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-[var(--egise-text-muted)] opacity-50 select-none lg:px-2 xl:px-2.5"
+                  className="relative flex cursor-not-allowed items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[var(--egise-text-muted)] opacity-50 select-none xl:px-2 min-[1400px]:px-2.5"
                 >
-                  <span className="lg:hidden xl:inline">{item.label}</span>
-                  <span className="hidden lg:inline xl:hidden">
+                  <span className="hidden min-[1400px]:inline">{item.label}</span>
+                  <span className="min-[1400px]:hidden">
                     {item.shortLabel ?? item.label}
                   </span>
                 </span>
@@ -196,15 +196,15 @@ export default function Navbar({
                   handleSelect(item.id);
                 }}
                 aria-current={isActive ? "page" : undefined}
-                className={`relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] lg:px-2 xl:px-2.5 ${
+                className={`relative flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] xl:px-2 min-[1400px]:px-2.5 ${
                   isActive
                     ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] font-bold shadow-2xs"
                     : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
                 }`}
               >
-                {/* Short label on 1024px; full label on 1280px+ */}
-                <span className="lg:hidden xl:inline">{item.label}</span>
-                <span className="hidden lg:inline xl:hidden">
+                {/* Full label on wide desktop (>=1400px); short label on narrower desktop */}
+                <span className="hidden min-[1400px]:inline">{item.label}</span>
+                <span className="min-[1400px]:hidden">
                   {item.shortLabel ?? item.label}
                 </span>
 
@@ -219,7 +219,7 @@ export default function Navbar({
         </nav>
 
         {/* Right actions: Theme toggle & Clinician Auth */}
-        <div className="hidden items-center gap-2 lg:flex xl:gap-2.5">
+        <div className="hidden shrink-0 items-center gap-2 xl:flex xl:gap-2.5">
           {/* Theme toggle */}
           <button
             type="button"
@@ -321,8 +321,8 @@ export default function Navbar({
           )}
         </div>
 
-        {/* Mobile menu controls (< 1024px) */}
-        <div className="flex items-center gap-1 lg:hidden">
+        {/* Mobile menu controls (< 1280px) */}
+        <div className="flex items-center gap-1 xl:hidden">
           {/* Mobile theme toggle */}
           <button
             type="button"
@@ -418,7 +418,7 @@ export default function Navbar({
         <>
           {/* Backdrop overlay */}
           <div
-            className="fixed inset-0 top-[3.75rem] z-30 bg-black/40 backdrop-blur-xs lg:hidden"
+            className="fixed inset-0 top-[3.75rem] z-30 bg-black/40 backdrop-blur-xs xl:hidden"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -430,7 +430,7 @@ export default function Navbar({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="relative z-40 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 lg:hidden"
+            className="relative z-40 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 xl:hidden"
           >
             <div className="space-y-1">
               {navItems.map((item) => {
@@ -476,8 +476,59 @@ export default function Navbar({
                 );
               })}
 
-              {/* Mobile Auth Actions */}
-              <div className="mt-4 border-t border-[var(--egise-border)] pt-4">
+              {/* Mobile Theme Toggle (item 9 logged out, item 12 logged in) */}
+              <div className="mt-4 border-t border-[var(--egise-border)] pt-3">
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-semibold text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                  aria-label={
+                    theme === "light"
+                      ? "Switch to dark mode"
+                      : "Switch to light mode"
+                  }
+                >
+                  <span className="flex items-center gap-2">
+                    {theme === "light" ? (
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
+                        />
+                      </svg>
+                    ) : (
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <circle cx="12" cy="12" r="4" />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+                        />
+                      </svg>
+                    )}
+                    <span>Theme</span>
+                  </span>
+                  <span className="text-xs font-medium text-[var(--egise-text-muted)]">
+                    {theme === "light" ? "Light Mode" : "Dark Mode"}
+                  </span>
+                </button>
+              </div>
+
+              {/* Mobile Auth Actions (item 10 logged out; items 13-14 logged in) */}
+              <div className="mt-2 border-t border-[var(--egise-border)] pt-3">
                 {isAuthenticated ? (
                   <div className="flex items-center justify-between gap-3">
                     <a
