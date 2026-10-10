@@ -2,6 +2,7 @@ import { Schema, model } from "mongoose";
 
 export type RxNormIngredient = {
   rxNormCui: string;
+  rxAui?: string;
   ingredientName: string;
   normalizedName: string;
   sourceName: string;
@@ -15,6 +16,11 @@ const rxNormIngredientSchema = new Schema<RxNormIngredient>(
       type: String,
       required: true,
       unique: true,
+      index: true,
+    },
+    rxAui: {
+      type: String,
+      trim: true,
       index: true,
     },
     ingredientName: {

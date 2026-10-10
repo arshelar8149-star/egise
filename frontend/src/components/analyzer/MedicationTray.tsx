@@ -50,104 +50,147 @@ export default function MedicationTray({
 
       {/* Selected Items List */}
       {count > 0 ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {selectedMedications.map((medication, idx) => {
-            const parsed = parseRxNormConcept(medication.name);
-            const dosageForm = medication.dosageForm || parsed.dosageForm;
-            const route = medication.route || parsed.route;
-            const strength = medication.strength || parsed.strength;
-            const category =
-              medication.dosageFormCategory || parsed.dosageFormCategory || "Other";
+        <>
+          {count > 6 && (
+            <p className="mt-2 text-[11px] text-[var(--egise-text-muted)]">
+              Scroll to review all {count} medications in this regimen.
+            </p>
+          )}
 
-            const formBadge = dosageForm
-              ? route
-                ? `${dosageForm} • ${route}`
-                : dosageForm
-              : "Dosage form not established";
+          <div
+            className={`mt-3.5 grid gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 ${
+              count > 6
+                ? "max-h-[520px] overflow-y-auto pr-1 overscroll-contain"
+                : ""
+            }`}
+          >
+            {selectedMedications.map((medication, idx) => {
+              const parsed = parseRxNormConcept(medication.name);
+              const dosageForm = medication.dosageForm || parsed.dosageForm;
+              const route = medication.route || parsed.route;
+              const strength = medication.strength || parsed.strength;
+              const category =
+                medication.dosageFormCategory || parsed.dosageFormCategory || "Other";
 
-            return (
-              <div
-                key={medication.rxNormCui}
-                className="group relative flex flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 transition hover:border-[var(--egise-border-strong)] hover:bg-[var(--egise-card-hover)] hover:shadow-sm"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[10px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
-                        {idx + 1}
-                      </span>
+              const formBadge = dosageForm
+                ? route
+                  ? `${dosageForm} • ${route}`
+                  : dosageForm
+                : "Dosage form not established";
 
-                      <DosageFormVisual
-                        category={category}
-                        dosageForm={dosageForm}
-                        size="sm"
-                      />
+              // Check for combination product active ingredients in RxNorm generic name
+              const constituentIngredients =
+                medication.genericName && medication.genericName.includes(" / ")
+                  ? medication.genericName
+                      .split(" / ")
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  : [];
+              const isCombinationProduct = constituentIngredients.length > 1;
+
+              return (
+                <div
+                  key={medication.rxNormCui}
+                  className="group relative flex flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 transition hover:border-[var(--egise-border-strong)] hover:bg-[var(--egise-card-hover)] hover:shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[10px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
+                          {idx + 1}
+                        </span>
+
+                        <DosageFormVisual
+                          category={category}
+                          dosageForm={dosageForm}
+                          size="sm"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRemoveMedication(medication.rxNormCui)
+                        }
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--egise-text-muted)] transition hover:bg-rose-50 hover:text-rose-600 active:bg-rose-100 sm:h-8 sm:w-8 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 -mr-1 -mt-1 sm:mr-0 sm:mt-0"
+                        title={`Remove ${medication.name}`}
+                        aria-label={`Remove ${medication.name}`}
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M6 18L18 6M6 6l12 12"
+                          />
+                        </svg>
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRemoveMedication(medication.rxNormCui)
-                      }
-                      className="rounded-md p-1 text-[var(--egise-text-muted)] transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
-                      title={`Remove ${medication.name}`}
-                      aria-label={`Remove ${medication.name}`}
-                    >
-                      <svg
-                        className="h-4 w-4"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M6 18L18 6M6 6l12 12"
-                        />
-                      </svg>
-                    </button>
+                    <h4 className="mt-2 text-sm font-semibold leading-snug text-[var(--egise-text)] transition group-hover:text-[var(--egise-primary)] break-words">
+                      {medication.name}
+                    </h4>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                      {strength && (
+                        <span className="rounded-md bg-[var(--egise-card)] px-2 py-0.5 font-medium text-[var(--egise-primary)] ring-1 ring-[var(--egise-border)]">
+                          {strength}
+                        </span>
+                      )}
+
+                      <span className="rounded-md bg-[var(--egise-card)] px-2 py-0.5 text-[var(--egise-text-secondary)] ring-1 ring-[var(--egise-border)] break-words">
+                        {formBadge}
+                      </span>
+                    </div>
+
+                    {isCombinationProduct ? (
+                      <div className="mt-2 rounded-lg border border-sky-200/80 bg-sky-50/70 p-2 text-xs dark:border-sky-900/50 dark:bg-sky-950/30">
+                        <div className="flex items-center gap-1.5 font-semibold text-sky-900 dark:text-sky-200">
+                          <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                          <span>Combination Product ({constituentIngredients.length} Active Ingredients)</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {constituentIngredients.map((ing) => (
+                            <span
+                              key={ing}
+                              className="rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-medium text-sky-900 shadow-2xs ring-1 ring-sky-300/50 dark:bg-slate-900 dark:text-sky-200 dark:ring-sky-800"
+                            >
+                              {ing}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      medication.genericName && (
+                        <p className="mt-1.5 text-xs text-[var(--egise-text-secondary)] break-words">
+                          Generic:{" "}
+                          <span className="text-[var(--egise-text)]">
+                            {medication.genericName}
+                          </span>
+                        </p>
+                      )
+                    )}
                   </div>
 
-                  <h4 className="mt-2 text-sm font-semibold leading-snug text-[var(--egise-text)] transition group-hover:text-[var(--egise-primary)]">
-                    {medication.name}
-                  </h4>
+                  <div className="mt-3 flex items-center justify-between border-t border-[var(--egise-border)] pt-2.5 text-xs">
+                    <span className="text-[var(--egise-text-muted)]">
+                      RxNorm CUI:
+                    </span>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    {strength && (
-                      <span className="rounded-md bg-[var(--egise-card)] px-2 py-0.5 font-medium text-[var(--egise-primary)] ring-1 ring-[var(--egise-border)]">
-                        {strength}
-                      </span>
-                    )}
-
-                    <span className="rounded-md bg-[var(--egise-card)] px-2 py-0.5 text-[var(--egise-text-secondary)] ring-1 ring-[var(--egise-border)]">
-                      {formBadge}
+                    <span className="font-mono font-medium text-[var(--egise-primary)]">
+                      {medication.rxNormCui}
                     </span>
                   </div>
-
-                  {medication.genericName && (
-                    <p className="mt-1.5 text-xs text-[var(--egise-text-secondary)]">
-                      Generic:{" "}
-                      <span className="text-[var(--egise-text)]">
-                        {medication.genericName}
-                      </span>
-                    </p>
-                  )}
                 </div>
-
-                <div className="mt-3 flex items-center justify-between border-t border-[var(--egise-border)] pt-2.5 text-[11px]">
-                  <span className="text-[var(--egise-text-muted)]">
-                    RxNorm CUI:
-                  </span>
-
-                  <span className="font-mono font-medium text-[var(--egise-primary)]">
-                    {medication.rxNormCui}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </>
       ) : (
         <div className="my-6 rounded-xl border border-dashed border-[var(--egise-border-strong)] bg-[var(--egise-background)] p-8 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/15">

@@ -170,7 +170,7 @@ export default function EvidenceCenterPage() {
 
           <div className="space-y-2 text-xs">
             <div className="flex items-start gap-2">
-              <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
+              <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
                 Major
               </span>
 
@@ -181,7 +181,7 @@ export default function EvidenceCenterPage() {
             </div>
 
             <div className="flex items-start gap-2">
-              <span className="shrink-0 rounded border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">
+              <span className="shrink-0 rounded border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">
                 Moderate
               </span>
 
@@ -192,7 +192,7 @@ export default function EvidenceCenterPage() {
             </div>
 
             <div className="flex items-start gap-2">
-              <span className="shrink-0 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              <span className="shrink-0 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
                 Minor
               </span>
 

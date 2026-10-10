@@ -119,41 +119,7 @@ const clinicalInteractionExplanationSchema = new Schema(
         }],
       },
 
-      onset: {
-        answer: {
-          type: String,
-          required: false,
-        },
-        evidenceSource: {
-          type: String,
-          required: false,
-        },
-        evidence: [{
-          sourceName: { type: String, required: true },
-          sourceVersion: { type: String, required: true },
-          sourceUrl: { type: String, required: true },
-          sourceSection: { type: String, required: true },
-        }],
-      },
-
       interactionType: {
-        answer: {
-          type: String,
-          required: false,
-        },
-        evidenceSource: {
-          type: String,
-          required: false,
-        },
-        evidence: [{
-          sourceName: { type: String, required: true },
-          sourceVersion: { type: String, required: true },
-          sourceUrl: { type: String, required: true },
-          sourceSection: { type: String, required: true },
-        }],
-      },
-
-      drugLevelEffect: {
         answer: {
           type: String,
           required: false,
@@ -188,23 +154,6 @@ const clinicalInteractionExplanationSchema = new Schema(
       },
 
       whatToDo: {
-        answer: {
-          type: String,
-          required: false,
-        },
-        evidenceSource: {
-          type: String,
-          required: false,
-        },
-        evidence: [{
-          sourceName: { type: String, required: true },
-          sourceVersion: { type: String, required: true },
-          sourceUrl: { type: String, required: true },
-          sourceSection: { type: String, required: true },
-        }],
-      },
-
-      warningSymptoms: {
         answer: {
           type: String,
           required: false,

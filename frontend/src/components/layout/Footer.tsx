@@ -1,3 +1,4 @@
+import { VIEW_ROUTES } from "../../lib/navigation";
 import type { ActiveView } from "../../types";
 
 type FooterProps = {
@@ -47,53 +48,81 @@ export default function Footer({ onNavigate }: FooterProps) {
 
             <ul className="space-y-2 text-xs">
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("home")}
+                <a
+                  href={VIEW_ROUTES.home}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("home");
+                  }}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
-                  Home & Overview
-                </button>
+                  Home &amp; Overview
+                </a>
               </li>
 
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("analyzer")}
+                <a
+                  href={VIEW_ROUTES.analyzer}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("analyzer");
+                  }}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
                   Polypharmacy Analyzer
-                </button>
+                </a>
               </li>
 
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("evidence")}
+                <a
+                  href={VIEW_ROUTES.evidence}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("evidence");
+                  }}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
                   Evidence Center
-                </button>
+                </a>
               </li>
 
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("reports")}
+                <a
+                  href={VIEW_ROUTES.reports}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("reports");
+                  }}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
                   Clinical Report View
-                </button>
+                </a>
               </li>
 
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("about")}
+                <a
+                  href={VIEW_ROUTES.about}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("about");
+                  }}
                   className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
                 >
                   About AEGIS
-                </button>
+                </a>
+              </li>
+
+              <li>
+                <a
+                  href={VIEW_ROUTES.help}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("help");
+                  }}
+                  className="text-[var(--egise-text-secondary)] transition hover:text-[var(--egise-primary)]"
+                >
+                  Help &amp; FAQ
+                </a>
               </li>
             </ul>
           </div>
@@ -128,7 +157,7 @@ export default function Footer({ onNavigate }: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-center justify-between border-t border-[var(--egise-border)] pt-6 text-[11px] text-[var(--egise-text-muted)] sm:flex-row">
+        <div className="mt-10 flex flex-col items-center justify-between border-t border-[var(--egise-border)] pt-6 text-xs text-[var(--egise-text-muted)] sm:flex-row">
           <p>
             © {new Date().getFullYear()} AEGIS Research Platform.
             Research-oriented platform for drug interaction and polypharmacy education.

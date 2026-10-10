@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 dist/
 build/
+*.tsbuildinfo
 
 # Environment files
 .env
@@ -21,3 +22,12 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# Backups and local archives
+backend/backups/
+backups/
+*.ndjson.gz
+*.ndjson.gz.sha256
+*.sha256
+*.indexes.json
+

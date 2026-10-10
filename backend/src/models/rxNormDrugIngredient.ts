@@ -2,7 +2,9 @@ import { Schema, model } from "mongoose";
 
 export type RxNormDrugIngredient = {
   drugRxNormCui: string;
+  drugRxAui?: string;
   ingredientRxNormCui: string;
+  ingredientRxAui?: string;
   drugName: string;
   ingredientName: string;
   mappingMethod:
@@ -21,10 +23,18 @@ const rxNormDrugIngredientSchema =
         required: true,
         index: true,
       },
+      drugRxAui: {
+        type: String,
+        trim: true,
+      },
       ingredientRxNormCui: {
         type: String,
         required: true,
         index: true,
+      },
+      ingredientRxAui: {
+        type: String,
+        trim: true,
       },
       drugName: {
         type: String,

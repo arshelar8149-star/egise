@@ -66,17 +66,7 @@ async function seedClinicalExplanation(): Promise<void> {
           evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
         },
 
-        onset: {
-          answer: "Not established in the reviewed evidence.",
-          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
-        },
-
         interactionType: {
-          answer: "Not established in the reviewed evidence.",
-          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
-        },
-
-        drugLevelEffect: {
           answer: "Not established in the reviewed evidence.",
           evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
         },
@@ -90,12 +80,6 @@ async function seedClinicalExplanation(): Promise<void> {
         whatToDo: {
           answer:
             "Use current prescribing information and patient-specific clinical assessment when evaluating the combination.",
-          evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
-        },
-
-        warningSymptoms: {
-          answer:
-            "Not established as aspirin-specific interaction warning symptoms in the reviewed evidence.",
           evidenceSource: "DailyMed, Section 5.8 Effects on Bleeding",
         },
 

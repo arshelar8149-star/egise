@@ -1,6 +1,4 @@
-import { getRiskLevel } from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
-import SeverityBadge from "../common/SeverityBadge";
 
 type PairCardProps = {
   pair: {
@@ -24,6 +22,16 @@ function getClassificationText(pairResult?: PairResult) {
     return "TWOSIDES PV Signal";
   }
 
+  const isUnmapped =
+    pairResult?.lookupStatus === "unmapped_ingredient" ||
+    (pairResult &&
+      (!pairResult.firstMedicationIngredients?.length ||
+        !pairResult.secondMedicationIngredients?.length));
+
+  if (isUnmapped) {
+    return "Unmapped Concept";
+  }
+
   return "No Supported Evidence";
 }
 
@@ -36,11 +44,15 @@ export default function PairCard({
   const twosides = pairResult?.interaction;
   const clinicalExplanation = pairResult?.clinicalExplanation;
 
-  const risk = getRiskLevel(twosides);
-
   const hasAnyEvidence = Boolean(
     ddinter || twosides || clinicalExplanation,
   );
+
+  const isUnmapped =
+    pairResult?.lookupStatus === "unmapped_ingredient" ||
+    (pairResult &&
+      (!pairResult.firstMedicationIngredients?.length ||
+        !pairResult.secondMedicationIngredients?.length));
 
   const classification = getClassificationText(pairResult);
 
@@ -54,22 +66,33 @@ export default function PairCard({
           : "border-[var(--egise-border)] bg-[var(--egise-background)] text-[var(--egise-text-secondary)]"
     : twosides
       ? "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/20 dark:text-sky-300"
-      : "border-[var(--egise-border)] bg-[var(--egise-background)] text-[var(--egise-text-secondary)]";
+      : isUnmapped
+        ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300"
+        : "border-[var(--egise-border)] bg-[var(--egise-background)] text-[var(--egise-text-secondary)]";
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-sm transition-colors hover:border-[var(--egise-border-strong)] hover:bg-[var(--egise-card-hover)]">
       {/* =========================================================
           CARD HEADER
       ========================================================= */}
-      <div className="border-b border-[var(--egise-border)] px-5 py-4">
+      <div className="border-b border-[var(--egise-border)] px-5 py-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div
-            className={`inline-flex items-center rounded-md border px-2.5 py-1 text-[11px] font-semibold ${classificationClasses}`}
-          >
-            {classification}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${classificationClasses}`}
+            >
+              {classification}
+            </div>
+
+            {pairResult?.ingredientPairResults &&
+              pairResult.ingredientPairResults.length > 1 && (
+                <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[10px] font-medium text-[var(--egise-text-muted)]">
+                  {pairResult.ingredientPairResults.length} ingredient pairs
+                </span>
+              )}
           </div>
 
-          <span className="font-mono text-[10px] text-[var(--egise-text-muted)]">
+          <span className="font-mono text-xs text-[var(--egise-text-muted)]">
             {pair.first.rxNormCui} × {pair.second.rxNormCui}
           </span>
         </div>
@@ -78,18 +101,18 @@ export default function PairCard({
       {/* =========================================================
           DRUG PAIR
       ========================================================= */}
-      <div className="px-5 pt-5">
+      <div className="px-5 pt-4">
         <div className="space-y-3">
           <div className="flex items-start gap-3">
             <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-primary)]" />
 
             <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)]">
+              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
                 {pair.first.name}
               </p>
 
               {pair.first.genericName && (
-                <p className="mt-0.5 text-[11px] text-[var(--egise-text-secondary)]">
+                <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
                   {pair.first.genericName}
                 </p>
               )}
@@ -102,12 +125,12 @@ export default function PairCard({
             <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-secondary)]" />
 
             <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)]">
+              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
                 {pair.second.name}
               </p>
 
               {pair.second.genericName && (
-                <p className="mt-0.5 text-[11px] text-[var(--egise-text-secondary)]">
+                <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
                   {pair.second.genericName}
                 </p>
               )}
@@ -119,46 +142,31 @@ export default function PairCard({
       {/* =========================================================
           EVIDENCE SUMMARY
       ========================================================= */}
-      <div className="flex-1 px-5 pt-5">
+      <div className="flex-1 px-5 pt-4">
         <div className="space-y-3">
           {ddinter && (
             <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-semibold text-[var(--egise-text)]">
-                  Interaction Classified
-                </span>
+              <span className="text-xs font-semibold text-[var(--egise-text)]">
+                Interaction Classified
+              </span>
 
-                <SeverityBadge
-                  type="ddinter"
-                  level={ddinter.level}
-                  size="sm"
-                />
-              </div>
-
-              <p className="mt-2 text-xs leading-5 text-[var(--egise-text-secondary)]">
-                DDInter classifies this pair as a {ddinter.level.toLowerCase()}
-                interaction.
+              <p className="mt-1.5 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                {ddinter.level.toLowerCase() === "unknown"
+                  ? "This pair is classified as an interaction of unknown severity."
+                  : `This pair is classified as a ${ddinter.level.toLowerCase()} interaction.`}
               </p>
             </div>
           )}
 
           {twosides && (
             <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-semibold text-[var(--egise-text)]">
-                  TWOSIDES PV Signal
-                </span>
-
-                <SeverityBadge
-                  type="twosides"
-                  risk={risk}
-                  size="sm"
-                />
-              </div>
+              <span className="text-xs font-semibold text-[var(--egise-text)]">
+                TWOSIDES PV Signal
+              </span>
 
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <div>
-                  <p className="text-[9px] uppercase tracking-wide text-[var(--egise-text-muted)]">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
                     Events
                   </p>
 
@@ -168,7 +176,7 @@ export default function PairCard({
                 </div>
 
                 <div>
-                  <p className="text-[9px] uppercase tracking-wide text-[var(--egise-text-muted)]">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
                     Conditions
                   </p>
 
@@ -178,7 +186,7 @@ export default function PairCard({
                 </div>
 
                 <div>
-                  <p className="text-[9px] uppercase tracking-wide text-[var(--egise-text-muted)]">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
                     Max PRR
                   </p>
 
@@ -188,7 +196,7 @@ export default function PairCard({
                 </div>
               </div>
 
-              <p className="mt-3 text-[10px] leading-4 text-[var(--egise-text-secondary)]">
+              <p className="mt-3 text-xs leading-5 text-[var(--egise-text-secondary)]">
                 This safety signal alone does not prove that one medication
                 caused the event.
               </p>
@@ -197,7 +205,7 @@ export default function PairCard({
 
           {clinicalExplanation && (
             <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
-              <p className="text-[11px] font-semibold text-[var(--egise-primary)]">
+              <p className="text-xs font-semibold text-[var(--egise-primary)]">
                 Clinical Evidence Available
               </p>
 
@@ -208,14 +216,30 @@ export default function PairCard({
             </div>
           )}
 
-          {!hasAnyEvidence && (
+          {!hasAnyEvidence && isUnmapped && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
+              <span className="text-xs font-semibold text-amber-900 dark:text-amber-300">
+                Unmapped Active Ingredient
+              </span>
+
+              <p className="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-400">
+                Active ingredients could not be resolved in RxNorm for one or both medications. Interaction screening could not be completed.
+              </p>
+
+              <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                Missing mapping is not evidence of safety.
+              </p>
+            </div>
+          )}
+
+          {!hasAnyEvidence && !isUnmapped && (
             <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
               <p className="text-xs leading-5 text-[var(--egise-text-secondary)]">
                 No supported interaction evidence was found for this pair in
                 the currently indexed AEGIS sources.
               </p>
 
-              <p className="mt-2 text-[10px] leading-4 text-[var(--egise-text-muted)]">
+              <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
                 This does not establish that no interaction exists.
               </p>
             </div>
@@ -226,7 +250,7 @@ export default function PairCard({
       {/* =========================================================
           ACTION
       ========================================================= */}
-      <div className="mt-5 border-t border-[var(--egise-border)] px-5 py-4">
+      <div className="mt-4 border-t border-[var(--egise-border)] px-5 py-3.5">
         <button
           type="button"
           disabled={!pairResult}

@@ -142,17 +142,21 @@ export function extractEvidenceUnits(
   return { directUnits, allUnits };
 }
 
+export const NEGATIVE_INTERACTION_PATTERN =
+  /\b(?:no\s+(?:clinically\s+(?:meaningful|significant)\s+)?(?:drug\s+)?interaction\s+(?:was\s+)?(?:observed|noted|seen|found)|did\s+not\s+(?:significantly\s+)?(?:alter|affect|change|impact)|no\s+(?:significant\s+)?effect\s+on\s+(?:the\s+)?(?:pharmacokinetics|exposure|AUC|plasma|clearance)|no\s+dosage\s+adjustment\s+(?:is\s+)?(?:required|needed|recommended)|was\s+not\s+(?:significantly\s+)?affected\s+by)\b/i;
+
+export const POSITIVE_INTERACTION_CUE_PATTERN =
+  /\b(?:concomitant\s+use|coadministration|co-administration|interaction\s+between|increases?\s+(?:the\s+)?(?:risk|concentration|exposure|level)|decreases?\s+(?:the\s+)?(?:clearance|metabolism)|potentiates?|contraindicated|toxicity|adverse\s+reaction|monitor|avoid|reduce\s+dose|dose\s+reduction|inhibit|induce)\b/i;
+
 const CATEGORY_PATTERNS: Record<Exclude<EvidenceCategory, "interaction" | "severity">, RegExp> = {
   main_effect: /\b(?:risk of|leads? to|causes?|results? in|potentiat\w*|contraindicat\w*|increas\w*\s+[\w-]+(?:\s+[\w-]+){0,8}\s+risk|decreas\w*\s+[\w-]+(?:\s+[\w-]+){0,8}\s+risk)\b/i,
-  mechanism: /\b(?:inhibit\w*\s+(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug )?metabolizing enzyme)|induc\w*\s+(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug )?metabolizing enzyme)|(?:metabolized|cleared) by\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|substrate of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|via inhibition of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme))\b/i,
-  symptoms_effects: /\b(?:symptom\w*|adverse reaction\w*|side effect\w*|bleeding|hemorrhag\w*|myalgia|myopathy|rhabdomyolysis|pain|weakness|dizziness|nausea|rash|arrhythmia|toxicity)\b/i,
-  onset: /\b(?:(?:within|after|by)\s+\d+(?:\s*(?:-|to)\s*\d+)?\s*(?:hours?|days?|weeks?|months?)|onset\s+(?:occurs?\s+)?(?:within|after)\s+\d+(?:\s*(?:-|to)\s*\d+)?\s*(?:hours?|days?|weeks?|months?))\b/i,
-  interaction_type: /\b(?:pharmacokinetic interaction|pharmacodynamic interaction|additive effect|synergistic effect|antagonistic effect|competitive interaction)\b/i,
-  drug_level_effect: /\b(?:(?:increase|increas\w*|decreas\w*|elevat\w*|reduc\w*|rais\w*|lower\w*|alter\w*|chang\w*|potentiat\w*)\b.{0,100}\b(?:concentration|plasma level|serum level|exposure|AUC|Cmax|clearance|bioavailability|INR|prothrombin time)|\b(?:concentration|plasma level|serum level|exposure|AUC|Cmax|clearance|bioavailability)\b)/i,
-  monitoring: /\b(?:monitor\w*|assess\w*|observ\w*|check\w*|measur\w*|follow[- ]?up|obtain\s+(?:an?\s+)?(?:INR|prothrombin time)|prothrombin time\s+should)\b/i,
-  recommended_action: /\b(?:avoid\w*|do not use|contraindicat\w*|do not exceed|should not exceed|reduce(?:\s+\w+){0,3}\s+dose|adjust(?:\s+\w+){0,3}\s+dose|limit(?:\s+\w+){0,3}\s+dose|discontinu\w*|withhold\w*|administer\w*|recommend\w*)\b/i,
-  warning_symptoms: /\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|symptoms? of|signs? of|bleeding|hemorrhag\w*|pain|weakness|rash|dizziness)\b/i,
-  patient_factors: /\b(?:patient factors?|predispos\w*|risk factors?|elderly|older adults?|renal impairment|hepatic impairment|pregnan\w*|pediatric|children|age\s+(?:over|greater|above)|patients? with)\b/i,
+  mechanism: /\b(?:inhibit\w*(?:\s+\w+){0,2}\s+(?:(?:of|by)\s+)?(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug\s+)?metabolizing enzyme|transporter\w*|OATP\w*|BCRP|OCT\w*|OAT\w*)|induc\w*(?:\s+\w+){0,2}\s+(?:(?:of|by)\s+)?(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug\s+)?metabolizing enzyme|transporter\w*|OATP\w*|BCRP|OCT\w*|OAT\w*)|(?:metabolized|cleared) by\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|substrate of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme|transporter\w*|OATP\w*|BCRP)|via inhibition of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|(?:decreased|reduced|impaired)\s+(?:hepatic\s+)?(?:clearance|metabolism)|(?:increases?|elevates?)\s+(?:the\s+)?(?:exposure|plasma concentrations?|serum concentrations?|AUC)\s+of|protein binding displacement|competitive inhibition)\b/i,
+  symptoms_effects: /\b(?:symptom\w*|adverse reaction\w*|side effect\w*|bleeding|hemorrhag\w*|myalgia|myopathy|rhabdomyolysis|pain|weakness|dizziness|nausea|rash|arrhythmia|toxicity|renal failure|acute renal failure|kidney failure)\b/i,
+  interaction_type: /\b(?:pharmacokinetic(?:\s+and\s+pharmacodynamic)?(?:\s+drug)?\s+interactions?|pharmacodynamic(?:\s+drug)?\s+interactions?|additive\s+(?:effects?|toxicity|toxicities)|synergistic\s+effects?|antagonistic\s+effects?|competitive\s+(?:interactions?|inhibition))\b/i,
+  monitoring: /\b(?:monitor\w*|assess\w*|observ\w*|check\w*|measur\w*|follow[- ]?up|obtain\s+(?:an?\s+)?(?:INR|prothrombin time)|prothrombin time\s+should|determination\s+of\s+(?:prothrombin|INR)|laboratory\s+(?:testing|monitoring)|periodic\s+(?:determinations?|examinations?|monitoring))\b/i,
+  recommended_action: /\b(?:avoid\w*|do not use|contraindicat\w*|do not exceed|should not exceed|reduce(?:\s+\w+){0,3}\s+dose|adjust(?:\s+\w+){0,3}\s+dose|limit(?:\s+\w+){0,3}\s+dose|discontinu\w*|withhold\w*|administer\w*|recommend\w*|dosage\s+reduction|dose\s+reduction|alternative\s+(?:therapy|agent|medication))\b/i,
+  warning_symptoms: /\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for)\b/i,
+  patient_factors: /\b(?:patient factors?|predispos\w*|risk factors?|elderly|older adults?|(?:renal|hepatic|kidney|liver)\s+(?:impairment|insufficiency|disease|dysfunction|failure)|poor\s+metabolizers?|pregnan\w*|pediatric|children|age\s+(?:over|greater|above)|patients? with)\b/i,
 };
 
 function uniqueRefs(refs: EvidenceRef[]): EvidenceRef[] {
@@ -166,6 +170,146 @@ function refForUnit(unit: EvidenceUnit): EvidenceRef {
 function ensurePeriod(text: string): string {
   const value = text.trim();
   return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
+/**
+ * Strip common table/context prefixes and punctuation to compare core clinical claims.
+ */
+export function normalizeCoreClinicalText(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/^[^:]{3,60}:\s*/, "")
+    .replace(/[.,;:!?]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Check if a candidate symptom/warning statement duplicates the main clinical effect (Q3),
+ * taking into account punctuation, whitespace, and context prefixes,
+ * while ensuring genuinely distinct clinical manifestations or warning instructions are NOT suppressed.
+ */
+export function isSubstantiallyDuplicateOfMainEffect(
+  candidateText: string,
+  mainEffectText: string,
+): boolean {
+  if (!candidateText || !mainEffectText || mainEffectText === NOT_ESTABLISHED) {
+    return false;
+  }
+
+  const rawCandidate = candidateText.trim().toLowerCase();
+  const rawMain = mainEffectText.trim().toLowerCase();
+
+  // 1. Exact match with or without trailing punctuation
+  if (
+    rawCandidate === rawMain ||
+    rawCandidate.replace(/[.!?]+$/, "") === rawMain.replace(/[.!?]+$/, "")
+  ) {
+    return true;
+  }
+
+  // 2. Normalized core text match (ignoring context prefixes like "Patients taking X: ")
+  const normCandidate = normalizeCoreClinicalText(candidateText);
+  const normMain = normalizeCoreClinicalText(mainEffectText);
+
+  if (normCandidate === normMain) {
+    return true;
+  }
+
+  // 3. Preserve distinct warning/reporting cues present in candidate that are NOT in mainEffect
+  const hasDistinctWarningCue =
+    /\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for|instruct patients?|contact (?:your )?healthcare)\b/i.test(
+      candidateText,
+    ) &&
+    !/\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for|instruct patients?|contact (?:your )?healthcare)\b/i.test(
+      mainEffectText,
+    );
+
+  // Preserve distinct patient-observable physical symptom descriptors present in candidate that are NOT in mainEffect
+  const symptomDescriptors = [
+    /\b(?:muscle )?pain\b/i,
+    /\btenderness\b/i,
+    /\bweakness\b/i,
+    /\bcramps?\b/i,
+    /\bdark urine\b/i,
+    /\brash\b/i,
+    /\bpruritus\b/i,
+    /\bdizziness\b/i,
+    /\blightheadedness\b/i,
+    /\bnausea\b/i,
+    /\bvomiting\b/i,
+    /\bdiarrhea\b/i,
+    /\bpalpitations?\b/i,
+    /\bedema\b/i,
+    /\bswelling\b/i,
+    /\bjaundice\b/i,
+    /\bfever\b/i,
+    /\bchills\b/i,
+    /\bbruising\b/i,
+    /\bhematuria\b/i,
+    /\bmelena\b/i,
+    /\bheadache\b/i,
+    /\bfatigue\b/i,
+    /\bmalaise\b/i,
+  ];
+
+  const candidateHasDistinctSymptom = symptomDescriptors.some(
+    (re) => re.test(candidateText) && !re.test(mainEffectText),
+  );
+
+  if (hasDistinctWarningCue || candidateHasDistinctSymptom) {
+    return false;
+  }
+
+  // 4. Preserve distinct organ/clinical outcomes (e.g. acute renal failure vs myopathy)
+  const outcomeDescriptors = [
+    /\b(?:renal failure|kidney failure|acute renal failure)\b/i,
+    /\b(?:myopathy|myalgia|rhabdomyolysis)\b/i,
+    /\b(?:bleeding|hemorrhag\w*)\b/i,
+    /\b(?:arrhythmia|prolonged qt|torsades)\b/i,
+    /\b(?:hypotension|blood pressure)\b/i,
+    /\b(?:toxicity)\b/i,
+  ];
+
+  for (const re of outcomeDescriptors) {
+    const inCandidate = re.test(candidateText);
+    const inMain = re.test(mainEffectText);
+    if (inCandidate && !inMain) {
+      return false;
+    }
+  }
+
+  // 5. Containment check when neither statement introduces distinct symptoms/outcomes
+  if (normCandidate.includes(normMain) || normMain.includes(normCandidate)) {
+    return true;
+  }
+
+  // 6. Token-level overlap similarity for rephrased statements of the exact same outcome
+  const stopWords = new Set([
+    "a", "an", "the", "and", "or", "of", "to", "in", "with", "by", "for", "on", "at",
+    "is", "are", "was", "were", "be", "been", "being", "may", "can", "will", "should",
+    "use", "concomitant", "administration", "coadministration", "co-administration",
+    "administered", "taking", "patients", "risk", "increased", "increases", "increasing",
+    "elevated", "elevates", "resulting", "results", "leads", "leading", "causes", "causing",
+  ]);
+
+  const candidateWords = normCandidate
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !stopWords.has(w));
+  const mainWords = normMain
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !stopWords.has(w));
+
+  if (candidateWords.length > 0 && mainWords.length > 0) {
+    const intersection = candidateWords.filter((w) => mainWords.includes(w));
+    const similarity = intersection.length / Math.max(candidateWords.length, mainWords.length);
+    if (similarity >= 0.8) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export class EvidenceCategoryEngine {
@@ -184,16 +328,38 @@ export class EvidenceCategoryEngine {
     this.directUnits = extractEvidenceUnits(dailyEvidence, drugAName, drugBName).directUnits;
   }
 
-  private answerFromDirect(category: Exclude<EvidenceCategory, "interaction" | "severity">): CategoryAnswer {
+  private answerFromDirect(
+    category: Exclude<EvidenceCategory, "interaction" | "severity">,
+    excludedAnswer?: string,
+  ): CategoryAnswer {
     const pattern = CATEGORY_PATTERNS[category];
+    const normalizedExclude = excludedAnswer ? excludedAnswer.trim().toLowerCase() : undefined;
+
     const best = this.directUnits
       .filter((unit) => {
         if (isTableDump(unit.text) || !pattern.test(unit.text)) return false;
-        if (category === "drug_level_effect" && /\b(?:monitor|check|measure|reduce.{0,30}dose|adjust.{0,30}dose|avoid)\b/i.test(unit.text)) return false;
         if (category === "main_effect" &&
           /\b(?:concentration|exposure|plasma|serum|AUC|Cmax|clearance)\b/i.test(unit.text) &&
           !/\b(?:risk|adverse|myopathy|bleeding|hemorrhag|toxicity|response)\b/i.test(unit.text)) return false;
         if (category === "main_effect" && /\bpatients?\s+(?:with|taking)\b.{0,120}\b(?:risk factor|renal|hepatic|pregnan|elderly|age)\b/i.test(unit.text)) return false;
+
+        // For symptoms_effects: do not copy generic clinical effect statements as symptoms, nor monitoring instructions
+        if (category === "symptoms_effects") {
+          if (/^\s*(?:monitor|check|measure|assess|obtain)\b/i.test(unit.text)) {
+            return false;
+          }
+
+          const isGenericRiskStatement =
+            /\b(?:increas\w*|decreas\w*|elevat\w*|reduc\w*)\s+(?:the\s+)?risk\s+of\s+(?:severe\s+|increased\s+)?(?:toxicity|adverse reactions?|adverse events?|complications?)\b/i.test(unit.text) ||
+            /\b(?:leads?\s+to|causes?|results?\s+in|may\s+cause)\s+(?:severe\s+)?(?:toxicity|adverse reactions?|adverse events?)\b/i.test(unit.text);
+          const hasSpecificSymptomDescriptors =
+            /\b(?:symptoms?|signs?|pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|arrhythmia|palpitations?|edema|swelling|jaundice|fever|chills|bruising|hematuria|melena|headache|fatigue|malaise|myopathy|myalgia|rhabdomyolysis|acute renal failure|renal failure|kidney failure)\b/i.test(unit.text);
+
+          if (isGenericRiskStatement && !hasSpecificSymptomDescriptors) {
+            return false;
+          }
+        }
+
         return true;
       })
       .map((unit) => {
@@ -202,15 +368,23 @@ export class EvidenceCategoryEngine {
           (textMentionsDrug(unit.context, this.drugAName) || textMentionsDrug(unit.context, this.drugBName))
           ? unit.context
           : undefined;
-        let answer = !namesBothInText && pairContext ? `${pairContext}: ${unit.text}` : unit.text;
-        if (category === "drug_level_effect") {
-          const tableEffect = unit.text.match(/\b(?:increased|decreased|elevated|reduced|raises?|lowers?)\s+(?:(?:plasma|serum)\s+)?(?:concentration|level|exposure|AUC|Cmax|clearance|bioavailability)\b[^.!?]*/i)?.[0];
-          const namedPairDrug = [this.drugAName, this.drugBName].find((name) => textMentionsDrug(unit.text, name));
-          if (tableEffect && namedPairDrug) answer = `${namedPairDrug}: ${tableEffect}`;
-        }
+        const answer = !namesBothInText && pairContext ? `${pairContext}: ${unit.text}` : unit.text;
         return { unit, answer };
       })
-      .filter(({ answer }) => answer.length <= 320)
+      .filter(({ answer }) => {
+        if (answer.length > 600) return false;
+        if (excludedAnswer) {
+          const normAns = ensurePeriod(answer).toLowerCase();
+          if (
+            normAns === normalizedExclude ||
+            normalizedExclude?.includes(normAns) ||
+            isSubstantiallyDuplicateOfMainEffect(answer, excludedAnswer)
+          ) {
+            return false;
+          }
+        }
+        return true;
+      })
       .sort((a, b) => a.answer.length - b.answer.length)[0];
 
     if (!best) return { category, answer: NOT_ESTABLISHED, evidence: [], established: false };
@@ -221,26 +395,68 @@ export class EvidenceCategoryEngine {
     const refs: EvidenceRef[] = [];
     const statements: string[] = [];
     if (this.ddinter) {
-      statements.push(`DDInter records an interaction between ${this.ddinter.drugA} and ${this.ddinter.drugB}.`);
-      refs.push({ sourceName: this.ddinter.sourceName, sourceVersion: this.ddinter.sourceVersion, sourceUrl: "https://ddinter2.scbdd.com/", sourceSection: `Interaction record ${this.ddinter.ddinterIdA} / ${this.ddinter.ddinterIdB}` });
-    } else {
-      const unit = this.directUnits.find((candidate) => !isTableDump(candidate.text));
-      if (unit) {
-        statements.push(`DailyMed labeling explicitly discusses ${this.drugAName} with ${this.drugBName}.`);
-        refs.push(refForUnit(unit));
-      }
+      const section =
+        this.ddinter.ddinterIdA && this.ddinter.ddinterIdB
+          ? `Interaction record ${this.ddinter.ddinterIdA} / ${this.ddinter.ddinterIdB}`
+          : "Interaction record";
+      statements.push(`Yes, there is an interaction between ${this.drugAName} and ${this.drugBName}.`);
+      refs.push({
+        sourceName: this.ddinter.sourceName,
+        sourceVersion: this.ddinter.sourceVersion,
+        sourceUrl: "https://ddinter2.scbdd.com/",
+        sourceSection: section,
+      });
+      return { category: "interaction", answer: statements.join(" "), evidence: uniqueRefs(refs), established: true };
     }
-    return statements.length
-      ? { category: "interaction", answer: statements.join(" "), evidence: uniqueRefs(refs), established: true }
-      : { category: "interaction", answer: NOT_ESTABLISHED, evidence: [], established: false };
+
+    // When DDInter is absent, evaluate DailyMed direct units
+    const nonTableUnits = this.directUnits.filter((candidate) => !isTableDump(candidate.text));
+
+    // 1. Check for supported positive interaction evidence
+    const positiveUnit = nonTableUnits.find(
+      (candidate) =>
+        !NEGATIVE_INTERACTION_PATTERN.test(candidate.text) &&
+        (POSITIVE_INTERACTION_CUE_PATTERN.test(candidate.text) ||
+          Object.values(CATEGORY_PATTERNS).some((re) => re.test(candidate.text))),
+    );
+
+    if (positiveUnit) {
+      statements.push(`Yes, there is an interaction between ${this.drugAName} and ${this.drugBName}.`);
+      refs.push(refForUnit(positiveUnit));
+      return { category: "interaction", answer: statements.join(" "), evidence: uniqueRefs(refs), established: true };
+    }
+
+    // 2. Check if available evidence explicitly reports NO clinically significant interaction
+    const negativeUnit = nonTableUnits.find((candidate) => NEGATIVE_INTERACTION_PATTERN.test(candidate.text));
+    if (negativeUnit) {
+      return {
+        category: "interaction",
+        answer: `Available DailyMed evidence indicates that no clinically significant interaction was observed between ${this.drugAName} and ${this.drugBName}.`,
+        evidence: [refForUnit(negativeUnit)],
+        established: true,
+      };
+    }
+
+    return { category: "interaction", answer: NOT_ESTABLISHED, evidence: [], established: false };
   }
 
   private evaluateSeverity(): CategoryAnswer {
     if (this.ddinter && this.ddinter.level !== "Unknown") {
+      const section =
+        this.ddinter.ddinterIdA && this.ddinter.ddinterIdB
+          ? `Interaction record ${this.ddinter.ddinterIdA} / ${this.ddinter.ddinterIdB}`
+          : "Interaction record";
       return {
         category: "severity",
         answer: this.ddinter.level,
-        evidence: [{ sourceName: this.ddinter.sourceName, sourceVersion: this.ddinter.sourceVersion, sourceUrl: "https://ddinter2.scbdd.com/", sourceSection: `Interaction record ${this.ddinter.ddinterIdA} / ${this.ddinter.ddinterIdB}` }],
+        evidence: [
+          {
+            sourceName: this.ddinter.sourceName,
+            sourceVersion: this.ddinter.sourceVersion,
+            sourceUrl: "https://ddinter2.scbdd.com/",
+            sourceSection: section,
+          },
+        ],
         established: true,
       };
     }
@@ -248,18 +464,18 @@ export class EvidenceCategoryEngine {
   }
 
   public evaluateAll(): Record<EvidenceCategory, CategoryAnswer> {
+    const mainEffect = this.answerFromDirect("main_effect");
+    const mainEffectAnswer = mainEffect.established ? mainEffect.answer : undefined;
     return {
       interaction: this.evaluateInteraction(),
       severity: this.evaluateSeverity(),
-      main_effect: this.answerFromDirect("main_effect"),
+      main_effect: mainEffect,
       mechanism: this.answerFromDirect("mechanism"),
-      symptoms_effects: this.answerFromDirect("symptoms_effects"),
-      onset: this.answerFromDirect("onset"),
+      symptoms_effects: this.answerFromDirect("symptoms_effects", mainEffectAnswer),
+      warning_symptoms: this.answerFromDirect("warning_symptoms", mainEffectAnswer),
       interaction_type: this.answerFromDirect("interaction_type"),
-      drug_level_effect: this.answerFromDirect("drug_level_effect"),
       monitoring: this.answerFromDirect("monitoring"),
       recommended_action: this.answerFromDirect("recommended_action"),
-      warning_symptoms: this.answerFromDirect("warning_symptoms"),
       patient_factors: this.answerFromDirect("patient_factors"),
     };
   }

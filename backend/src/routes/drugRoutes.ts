@@ -1,6 +1,12 @@
 import { Router } from "express";
 import { DrugModel } from "../models/drug.js";
 import { parseRxNormConcept } from "../utils/rxNormParser.js";
+import {
+  resolveDrugIngredients,
+  extractDailyMedEvidenceForIngredients,
+  extractDrugClassifications,
+} from "../services/drugInformationService.js";
+import { escapeRegex } from "./interactionRoutes.js";
 
 const drugRouter = Router();
 
@@ -12,11 +18,13 @@ drugRouter.get("/search", async (request, response) => {
       return response.json([]);
     }
 
+    const escapedSearch = escapeRegex(searchText);
+
     const medications = await DrugModel.find({
       $or: [
-        { displayName: { $regex: searchText, $options: "i" } },
-        { genericName: { $regex: searchText, $options: "i" } },
-        { synonyms: { $regex: searchText, $options: "i" } },
+        { displayName: { $regex: escapedSearch, $options: "i" } },
+        { genericName: { $regex: escapedSearch, $options: "i" } },
+        { synonyms: { $regex: escapedSearch, $options: "i" } },
       ],
     })
       .select("displayName genericName rxNormCui dosageForm route strength")
@@ -50,16 +58,16 @@ drugRouter.get("/search", async (request, response) => {
 
 drugRouter.get("/:rxNormCui", async (request, response) => {
   try {
-    const rxNormCui = String(request.params.rxNormCui ?? "").trim();
+    const identifier = String(request.params.rxNormCui ?? "").trim();
 
-    if (!rxNormCui) {
+    if (!identifier) {
       return response.status(400).json({
         message: "RxNorm CUI is required.",
       });
     }
 
     const medication = await DrugModel.findOne({
-      rxNormCui,
+      $or: [{ rxNormCui: identifier }, { rxAui: identifier }],
     }).lean();
 
     if (!medication) {
@@ -71,16 +79,39 @@ drugRouter.get("/:rxNormCui", async (request, response) => {
 
     const parsed = parseRxNormConcept(medication.displayName);
 
+    // Resolve constituent active ingredients
+    const activeIngredients = await resolveDrugIngredients({
+      rxNormCui: medication.rxNormCui ?? undefined,
+      rxAui: medication.rxAui ?? undefined,
+    });
+
+    // Extract cached DailyMed evidence (side effects and precautions)
+    const { sideEffects, precautions } =
+      await extractDailyMedEvidenceForIngredients(activeIngredients);
+
+    // Extract verified classifications (if present in stored record)
+    const classifications = extractDrugClassifications(medication);
+    const classification =
+      classifications.length > 0
+        ? classifications.map((c) => c.className)
+        : undefined;
+
     return response.json({
       displayName: medication.displayName,
       genericName: medication.genericName,
       brandNames: medication.brandNames ?? [],
       synonyms: medication.synonyms ?? [],
       rxNormCui: medication.rxNormCui,
+      rxAui: medication.rxAui,
       dosageForm: medication.dosageForm || parsed.dosageForm,
       dosageFormCategory: parsed.dosageFormCategory,
       route: medication.route || parsed.route,
       strength: medication.strength || parsed.strength,
+      activeIngredients,
+      classifications,
+      classification,
+      sideEffects,
+      precautions,
       sourceIdentifiers: medication.sourceIdentifiers ?? [],
       sourceMetadata: medication.sourceMetadata ?? [],
       isActive: medication.isActive,

@@ -1,4 +1,5 @@
 import { findPairResultForPair, generateUniquePairs, getRiskLevel } from "../lib/utils";
+import { VIEW_ROUTES } from "../lib/navigation";
 import type { ActiveView, Medication, PairResult } from "../types";
 import SeverityBadge from "../components/common/SeverityBadge";
 
@@ -30,7 +31,7 @@ export default function ReportPage({
 
   if (!hasData) {
     return (
-      <div className="space-y-4 rounded-3xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-12 text-center shadow-sm">
+      <div className="space-y-4 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-12 text-center shadow-sm">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]">
           <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
@@ -48,13 +49,16 @@ export default function ReportPage({
           Add at least 2 medications and run an interaction check to create a
           report.
         </p>
-        <button
-          type="button"
-          onClick={() => onNavigate("analyzer")}
-          className="rounded-xl bg-[var(--egise-primary)] px-5 py-2.5 text-xs font-bold text-white transition hover:opacity-90"
+        <a
+          href={VIEW_ROUTES.analyzer}
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate("analyzer");
+          }}
+          className="inline-block rounded-xl bg-[var(--egise-primary)] px-5 py-2.5 text-xs font-bold text-white transition hover:opacity-90"
         >
           Go to Medication Analyzer →
-        </button>
+        </a>
       </div>
     );
   }
@@ -73,13 +77,16 @@ export default function ReportPage({
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate("results")}
+          <a
+            href={VIEW_ROUTES.results}
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate("results");
+            }}
             className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-2 text-xs font-semibold text-[var(--egise-text-secondary)] transition hover:bg-[var(--egise-card-hover)]"
           >
             ← Back to Results
-          </button>
+          </a>
           <button
             type="button"
             onClick={handlePrint}
@@ -94,7 +101,7 @@ export default function ReportPage({
       </div>
 
       {/* Printable Report Canvas */}
-      <div className="space-y-8 rounded-3xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8 shadow-sm print:border-none print:bg-white print:p-0 print:text-black">
+      <div className="space-y-8 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8 shadow-sm print:border-none print:bg-white print:p-0 print:text-black">
         {/* Report Header */}
         <div className="border-b border-[var(--egise-border)] pb-6 print:border-slate-300">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -120,20 +127,20 @@ export default function ReportPage({
           </h3>
           <div className="grid gap-4 sm:grid-cols-4 text-xs">
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 print:border-slate-300 print:bg-slate-50">
-              <span className="text-[10px] font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">Medications</span>
+              <span className="text-xs font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">Medications</span>
               <p className="mt-1 text-2xl font-black text-[var(--egise-text)] print:text-black">{count}</p>
             </div>
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 print:border-slate-300 print:bg-slate-50">
-              <span className="text-[10px] font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">Medication pairs checked</span>
+              <span className="text-xs font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">Medication pairs checked</span>
               <p className="mt-1 text-2xl font-black text-[var(--egise-text)] print:text-black">{pairCount}</p>
             </div>
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 print:border-slate-300 print:bg-slate-50">
-              <span className="text-[10px] font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">DDInter findings</span>
+              <span className="text-xs font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">DDInter findings</span>
               <p className="mt-1 text-2xl font-black text-[var(--egise-text)] print:text-black">{ddinterPairs.length}</p>
-              <span className="text-[10px] text-rose-400 print:text-red-600">{majorCount} Major, {moderateCount} Moderate</span>
+              <span className="text-xs font-semibold text-rose-400 print:text-red-600">{majorCount} Major, {moderateCount} Moderate</span>
             </div>
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 print:border-slate-300 print:bg-slate-50">
-              <span className="text-[10px] font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">TWOSIDES signals</span>
+              <span className="text-xs font-bold uppercase text-[var(--egise-text-secondary)] print:text-slate-600">TWOSIDES signals</span>
               <p className="mt-1 text-2xl font-black text-[var(--egise-text)] print:text-black">{twosidesCount}</p>
             </div>
           </div>
@@ -144,8 +151,8 @@ export default function ReportPage({
           <h3 className="text-sm font-semibold text-[var(--egise-text)] print:text-black">
             Medications Analyzed
           </h3>
-          <div className="overflow-hidden rounded-xl border border-[var(--egise-border)] print:border-slate-300">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="overflow-x-auto rounded-xl border border-[var(--egise-border)] print:border-slate-300">
+            <table className="w-full min-w-[480px] text-left text-xs border-collapse">
               <thead className="border-b border-[var(--egise-border)] bg-[var(--egise-background)] text-[var(--egise-text)] print:border-slate-300 print:bg-slate-100 print:text-black">
                 <tr>
                   <th className="p-3">#</th>
@@ -187,7 +194,7 @@ export default function ReportPage({
                   className="space-y-3 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 print:border-slate-300 print:bg-white"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--egise-border)] pb-3 print:border-slate-200">
-                    <div className="text-sm font-bold text-[var(--egise-text)] print:text-black">
+                    <div className="text-sm font-bold text-[var(--egise-text)] break-words print:text-black">
                       Pair #{idx + 1}: {pair.first.name} × {pair.second.name}
                     </div>
                     <div className="flex items-center gap-2">
@@ -243,7 +250,7 @@ export default function ReportPage({
         </div>
 
         {/* Section 4: Institutional Disclaimer */}
-        <div className="border-t border-[var(--egise-border)] pt-6 text-[11px] leading-relaxed text-[var(--egise-text-secondary)] print:border-slate-300 print:text-slate-600">
+        <div className="border-t border-[var(--egise-border)] pt-6 text-xs leading-relaxed text-[var(--egise-text-secondary)] print:border-slate-300 print:text-slate-600">
           <p>
             <strong className="text-[var(--egise-text)] print:text-black">Important:</strong>{" "}
             This report summarizes indexed drug-interaction and pharmacovigilance evidence. It does not replace professional medical advice, diagnosis, or treatment decisions.

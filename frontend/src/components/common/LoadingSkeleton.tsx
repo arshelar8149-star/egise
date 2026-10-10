@@ -5,7 +5,7 @@ type LoadingSkeletonProps = {
 export default function LoadingSkeleton({ className = "h-4 w-full" }: LoadingSkeletonProps) {
   return (
     <div
-      className={`animate-pulse rounded-lg bg-slate-800/80 ${className}`}
+      className={`animate-pulse rounded-lg bg-[var(--egise-border)] ${className}`}
       aria-hidden="true"
     />
   );
@@ -13,12 +13,12 @@ export default function LoadingSkeleton({ className = "h-4 w-full" }: LoadingSke
 
 export function AnalysisLoadingState() {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0E1522] p-12 text-center shadow-xl">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-12 text-center shadow-lg transition-colors">
       <div className="relative mb-5 flex h-16 w-16 items-center justify-center">
-        <div className="absolute inset-0 rounded-full border-2 border-cyan-500/20" />
-        <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-cyan-400 border-r-cyan-400" />
+        <div className="absolute inset-0 rounded-full border-2 border-[var(--egise-primary)]/20" />
+        <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-[var(--egise-primary)] border-r-[var(--egise-primary)]" />
         <svg
-          className="h-7 w-7 text-cyan-400 animate-pulse"
+          className="h-7 w-7 text-[var(--egise-primary)] animate-pulse"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -32,18 +32,18 @@ export function AnalysisLoadingState() {
         </svg>
       </div>
 
-      <h4 className="text-base font-bold text-white">
+      <h4 className="text-base font-bold text-[var(--egise-text)]">
         Cross-Referencing Polypharmacy Evidence
       </h4>
-      <p className="mt-1.5 max-w-sm text-xs text-slate-400">
+      <p className="mt-1.5 max-w-sm text-xs text-[var(--egise-text-secondary)]">
         Mapping RxNorm clinical drugs to active ingredients, interrogating DDInter curated DDI databases,
         and querying TWOSIDES pharmacovigilance signals...
       </p>
 
       <div className="mt-6 flex items-center gap-2">
-        <span className="h-2 w-2 rounded-full bg-cyan-400 animate-bounce" />
-        <span className="h-2 w-2 rounded-full bg-blue-400 animate-bounce [animation-delay:0.2s]" />
-        <span className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.4s]" />
+        <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)] animate-bounce" />
+        <span className="h-2 w-2 rounded-full bg-[var(--egise-secondary)] animate-bounce [animation-delay:0.2s]" />
+        <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)]/60 animate-bounce [animation-delay:0.4s]" />
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ const drugSchema = new Schema(
     brandNames: { type: [String], default: [] },
     synonyms: { type: [String], default: [] },
     rxNormCui: { type: String, trim: true },
+    rxAui: { type: String, trim: true },
     dosageForm: { type: String, trim: true },
     route: { type: String, trim: true },
     strength: { type: String, trim: true },
@@ -44,12 +45,29 @@ const drugSchema = new Schema(
       type: [sourceMetadataSchema],
       default: [],
     },
+    classifications: {
+      type: [
+        new Schema(
+          {
+            className: { type: String, required: true, trim: true },
+            system: { type: String, required: true, trim: true },
+            code: { type: String, trim: true },
+            sourceUrl: { type: String, trim: true },
+          },
+          { _id: false },
+        ),
+      ],
+    },
+    classification: {
+      type: Schema.Types.Mixed,
+    },
     isActive: { type: Boolean },
   },
   { timestamps: true },
 );
 
 drugSchema.index({ rxNormCui: 1 }, { unique: true, sparse: true });
+drugSchema.index({ rxAui: 1 }, { sparse: true });
 drugSchema.index({ normalizedName: 1 });
 drugSchema.index({
   displayName: "text",

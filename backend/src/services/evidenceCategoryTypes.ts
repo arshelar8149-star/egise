@@ -4,9 +4,7 @@ export type EvidenceCategory =
   | "main_effect"
   | "mechanism"
   | "symptoms_effects"
-  | "onset"
   | "interaction_type"
-  | "drug_level_effect"
   | "monitoring"
   | "recommended_action"
   | "warning_symptoms"
@@ -18,9 +16,7 @@ export const ALL_EVIDENCE_CATEGORIES: EvidenceCategory[] = [
   "main_effect",
   "mechanism",
   "symptoms_effects",
-  "onset",
   "interaction_type",
-  "drug_level_effect",
   "monitoring",
   "recommended_action",
   "warning_symptoms",
@@ -72,19 +68,42 @@ export type DailyMedRecord = {
   } | null;
 };
 
+/**
+ * The canonical nine structured interaction questions (Q1–Q9):
+ * 1. Is there an interaction? (isInteraction)
+ * 2. What is the severity? (severity)
+ * 3. What is the main clinical effect? (mainEffect)
+ * 4. Why does the interaction happen? (whyItHappens)
+ * 5. What symptoms, effects, or warning signs can occur? (symptomsAndEffects - combines symptoms and warnings)
+ * 6. What type of interaction is it? (interactionType)
+ * 7. What should be monitored? (monitoring)
+ * 8. What should the user do? (whatToDo)
+ * 9. Does the patient's situation or risk factors affect the interaction? (patientFactors)
+ *
+ * Obsolete questions (onset, drug-level changes) and separate warning signs were removed/merged.
+ */
 export type AnswerKey =
   | "isInteraction"
   | "severity"
   | "mainEffect"
   | "whyItHappens"
   | "symptomsAndEffects"
-  | "onset"
   | "interactionType"
-  | "drugLevelEffect"
   | "monitoring"
   | "whatToDo"
-  | "warningSymptoms"
   | "patientFactors";
+
+export const ALL_ANSWER_KEYS: AnswerKey[] = [
+  "isInteraction",
+  "severity",
+  "mainEffect",
+  "whyItHappens",
+  "symptomsAndEffects",
+  "interactionType",
+  "monitoring",
+  "whatToDo",
+  "patientFactors",
+];
 
 export const CATEGORY_TO_ANSWER_KEY: Record<EvidenceCategory, AnswerKey> = {
   interaction: "isInteraction",
@@ -92,12 +111,10 @@ export const CATEGORY_TO_ANSWER_KEY: Record<EvidenceCategory, AnswerKey> = {
   main_effect: "mainEffect",
   mechanism: "whyItHappens",
   symptoms_effects: "symptomsAndEffects",
-  onset: "onset",
+  warning_symptoms: "symptomsAndEffects",
   interaction_type: "interactionType",
-  drug_level_effect: "drugLevelEffect",
   monitoring: "monitoring",
   recommended_action: "whatToDo",
-  warning_symptoms: "warningSymptoms",
   patient_factors: "patientFactors",
 };
 
@@ -107,12 +124,9 @@ export const ANSWER_KEY_TO_CATEGORY: Record<AnswerKey, EvidenceCategory> = {
   mainEffect: "main_effect",
   whyItHappens: "mechanism",
   symptomsAndEffects: "symptoms_effects",
-  onset: "onset",
   interactionType: "interaction_type",
-  drugLevelEffect: "drug_level_effect",
   monitoring: "monitoring",
   whatToDo: "recommended_action",
-  warningSymptoms: "warning_symptoms",
   patientFactors: "patient_factors",
 };
 

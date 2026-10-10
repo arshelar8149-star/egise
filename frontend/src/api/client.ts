@@ -1,5 +1,20 @@
+import { getStoredToken } from "../lib/authStorage";
 import { getApiBaseUrl } from "../lib/utils";
-import type { AnalysisResponse, DosageFormCategory, DrugSearchResult } from "../types";
+import type {
+  AnalysisResponse,
+  AuthResponse,
+  CreateHistoryPayload,
+  DosageFormCategory,
+  DrugSearchResult,
+  HistoryRecord,
+  LoginCredentials,
+  MeResponse,
+  PaginatedHistoryResponse,
+  RegisterData,
+  SaveHistoryResponse,
+  UpdateProfileData,
+  UpdateProfileResponse,
+} from "../types";
 
 export class ApiError extends Error {
   constructor(
@@ -11,12 +26,51 @@ export class ApiError extends Error {
   }
 }
 
+export type DrugClassificationItem = {
+  className: string;
+  system: string;
+  code?: string;
+  sourceUrl?: string;
+};
+
+export type EvidenceSourceReference = {
+  labelTitle?: string;
+  setId?: string;
+  sourceName: string;
+  sourceUrl?: string;
+};
+
+export type DrugEvidenceSection = {
+  title: string;
+  text: string;
+  bullets?: string[];
+  originalText?: string;
+  ingredientName?: string;
+  ingredientRxNormCui?: string;
+  labelTitle?: string;
+  setId?: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  isBoxedWarning?: boolean;
+  category?: "boxed" | "precaution" | "monitoring" | "adverse-reaction";
+  sources?: EvidenceSourceReference[];
+};
+
 export type DrugInformation = {
   displayName: string;
   genericName?: string;
   brandNames: string[];
   synonyms: string[];
+  classification?: string | string[];
+  classifications?: DrugClassificationItem[];
+  sideEffects?: (string | DrugEvidenceSection)[];
+  precautions?: (string | DrugEvidenceSection)[];
+  activeIngredients?: Array<{
+    rxNormCui: string;
+    ingredientName: string;
+  }>;
   rxNormCui?: string;
+  rxAui?: string;
   dosageForm?: string;
   dosageFormCategory?: DosageFormCategory;
   route?: string;
@@ -197,5 +251,382 @@ export async function checkBackendHealth(): Promise<boolean> {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+export async function registerApi(data: RegisterData): Promise<AuthResponse> {
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/auth/register`;
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Registration failed. Please check your details and try again.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as AuthResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("User registration request failed:", error);
+    throw new ApiError(
+      "Unable to connect to authentication service. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function loginApi(credentials: LoginCredentials): Promise<AuthResponse> {
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/auth/login`;
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(credentials),
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Invalid email or password.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as AuthResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("User login request failed:", error);
+    throw new ApiError(
+      "Unable to connect to authentication service. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function getMeApi(token: string): Promise<MeResponse> {
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/auth/me`;
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Failed to authenticate session.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as MeResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Session verification request failed:", error);
+    throw new ApiError("Unable to verify user session.");
+  }
+}
+
+export async function updateProfileApi(
+  data: UpdateProfileData,
+  token?: string,
+): Promise<UpdateProfileResponse> {
+  const authToken = token || getStoredToken();
+
+  if (!authToken) {
+    throw new ApiError(
+      "Authentication token is required to update profile.",
+      401,
+    );
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/auth/me`;
+
+  try {
+    const response = await fetch(url, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(data),
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Unable to update profile.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as UpdateProfileResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Profile update request failed:", error);
+    throw new ApiError(
+      "Unable to update profile. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function saveHistoryApi(
+  payload: CreateHistoryPayload,
+  token?: string,
+): Promise<SaveHistoryResponse> {
+  const authToken = token || getStoredToken();
+
+  if (!authToken) {
+    throw new ApiError(
+      "Authentication token is required to save history.",
+      401,
+    );
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/history`;
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Failed to save interaction history.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as SaveHistoryResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Save interaction history request failed:", error);
+    throw new ApiError(
+      "Unable to save interaction history. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function getHistoryApi(
+  page = 1,
+  limit = 10,
+  token?: string,
+): Promise<PaginatedHistoryResponse> {
+  const authToken = token || getStoredToken();
+
+  if (!authToken) {
+    throw new ApiError(
+      "Authentication token is required to retrieve interaction history.",
+      401,
+    );
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/history?page=${encodeURIComponent(page)}&limit=${encodeURIComponent(limit)}`;
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Unable to retrieve interaction history.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as PaginatedHistoryResponse;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Fetch interaction history request failed:", error);
+    throw new ApiError(
+      "Unable to retrieve interaction history. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function getHistoryRecordApi(
+  id: string,
+  token?: string,
+): Promise<HistoryRecord> {
+  const trimmedId = id.trim();
+  if (!trimmedId) {
+    throw new ApiError("History record ID is required.");
+  }
+
+  const authToken = token || getStoredToken();
+  if (!authToken) {
+    throw new ApiError(
+      "Authentication token is required to retrieve history record.",
+      401,
+    );
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/history/${encodeURIComponent(trimmedId)}`;
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Unable to retrieve interaction history record.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as HistoryRecord;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Fetch history record request failed:", error);
+    throw new ApiError(
+      "Unable to retrieve history record. Please ensure the backend is running.",
+    );
+  }
+}
+
+export async function deleteHistoryApi(
+  id: string,
+  token?: string,
+): Promise<{ message: string }> {
+  const trimmedId = id.trim();
+  if (!trimmedId) {
+    throw new ApiError("History record ID is required.");
+  }
+
+  const authToken = token || getStoredToken();
+  if (!authToken) {
+    throw new ApiError(
+      "Authentication token is required to delete history record.",
+      401,
+    );
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/history/${encodeURIComponent(trimmedId)}`;
+
+  try {
+    const response = await fetch(url, {
+      method: "DELETE",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      let errorMessage = "Unable to delete interaction history record.";
+      try {
+        const errorJson = await response.json();
+        if (errorJson && typeof errorJson.message === "string") {
+          errorMessage = errorJson.message;
+        }
+      } catch {
+        // Fallback to default message.
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return (await response.json()) as { message: string };
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    console.error("Delete interaction history record failed:", error);
+    throw new ApiError(
+      "Unable to delete history record. Please ensure the backend is running.",
+    );
   }
 }

@@ -42,7 +42,7 @@ export default function InteractionMatrix({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-[var(--egise-text-muted)]">
               Legend:
             </span>
@@ -63,6 +63,10 @@ export default function InteractionMatrix({
               PV signal
             </span>
 
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              Unmapped
+            </span>
+
             <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[var(--egise-text-muted)]">
               No supported evidence
             </span>
@@ -70,19 +74,24 @@ export default function InteractionMatrix({
         </div>
       </div>
 
+      {/* Mobile horizontal scroll hint */}
+      <div className="flex items-center justify-end px-5 pt-2 text-[11px] text-[var(--egise-text-muted)] sm:hidden">
+        <span>← Scroll horizontally for more drugs →</span>
+      </div>
+
       {/* Table Container */}
-      <div className="overflow-x-auto p-4">
+      <div className="max-h-[560px] overflow-auto p-4 [scrollbar-gutter:stable]">
         <table className="w-full min-w-[640px] border-collapse text-left text-xs">
           <thead>
             <tr>
-              <th className="sticky left-0 z-20 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+              <th className="sticky left-0 top-0 z-30 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
                 Medication
               </th>
 
               {medications.map((colMed) => (
                 <th
                   key={colMed.rxNormCui}
-                  className="min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)]"
+                  className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
                 >
                   <div
                     className="mx-auto max-w-44 truncate"
@@ -91,7 +100,7 @@ export default function InteractionMatrix({
                     {colMed.name}
                   </div>
 
-                  <span className="mt-0.5 block font-mono text-[10px] text-[var(--egise-text-muted)]">
+                  <span className="mt-0.5 block font-mono text-xs text-[var(--egise-text-muted)]">
                     CUI {colMed.rxNormCui}
                   </span>
                 </th>
@@ -114,7 +123,7 @@ export default function InteractionMatrix({
                     {rowMed.name}
                   </div>
 
-                  <span className="block font-mono text-[10px] text-[var(--egise-text-muted)]">
+                  <span className="block font-mono text-xs text-[var(--egise-text-muted)]">
                     CUI {rowMed.rxNormCui}
                   </span>
                 </th>
@@ -162,6 +171,14 @@ export default function InteractionMatrix({
                         type="combined"
                         level={ddinter?.level}
                         hasTwosides={Boolean(twosides)}
+                        isUnmapped={
+                          pairResult?.lookupStatus === "unmapped_ingredient" ||
+                          Boolean(
+                            pairResult &&
+                              (!pairResult.firstMedicationIngredients?.length ||
+                                !pairResult.secondMedicationIngredients?.length),
+                          )
+                        }
                         size="sm"
                         className="w-full justify-center py-1"
                       />
@@ -174,7 +191,7 @@ export default function InteractionMatrix({
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--egise-border)] bg-[var(--egise-background)] px-5 py-3 text-[11px] text-[var(--egise-text-muted)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--egise-border)] bg-[var(--egise-background)] px-5 py-3 text-xs text-[var(--egise-text-muted)]">
         <span>
           Select a cell to view the evidence and source links for that pair.
         </span>

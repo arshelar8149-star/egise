@@ -9,7 +9,10 @@ import {
   type EvidenceCategory,
   type EvidenceRef,
 } from "./evidenceCategoryTypes.js";
-import { EvidenceCategoryEngine } from "./evidenceCategoryEngine.js";
+import {
+  EvidenceCategoryEngine,
+  isSubstantiallyDuplicateOfMainEffect,
+} from "./evidenceCategoryEngine.js";
 
 export type { DailyMedRecord, EvidenceRef, AnswerKey, EvidenceCategory };
 export { NOT_ESTABLISHED };
@@ -26,10 +29,91 @@ function uniqueRefs(refs: EvidenceRef[]): EvidenceRef[] {
 }
 
 /**
+ * Combine symptoms, adverse effects, and warning signs into the canonical Q5 answer.
+ * Prevents generic clinical-effect statements (Q3) from being duplicated into Q5,
+ * while preserving distinct supported symptoms and distinct warning signs.
+ */
+function combineSymptomsAndWarnings(
+  symptomsFinding: CategoryAnswer,
+  warningsFinding: CategoryAnswer,
+  mainEffectFinding?: CategoryAnswer,
+): {
+  answer: string;
+  evidenceSource?: string;
+  evidence: EvidenceRef[];
+} {
+  const mainEffectText =
+    mainEffectFinding?.established && mainEffectFinding.answer !== NOT_ESTABLISHED
+      ? mainEffectFinding.answer
+      : undefined;
+
+  let hasSymptoms =
+    symptomsFinding.established && symptomsFinding.answer !== NOT_ESTABLISHED;
+  if (hasSymptoms && mainEffectText) {
+    const symText = symptomsFinding.answer.trim().toLowerCase();
+    const mainText = mainEffectText.trim().toLowerCase();
+    if (
+      symText === mainText ||
+      mainText.includes(symText) ||
+      isSubstantiallyDuplicateOfMainEffect(symptomsFinding.answer, mainEffectText)
+    ) {
+      hasSymptoms = false;
+    }
+  }
+
+  let hasWarnings =
+    warningsFinding.established && warningsFinding.answer !== NOT_ESTABLISHED;
+  if (hasWarnings && mainEffectText) {
+    if (isSubstantiallyDuplicateOfMainEffect(warningsFinding.answer, mainEffectText)) {
+      hasWarnings = false;
+    }
+  }
+
+  if (hasSymptoms && hasWarnings) {
+    const symText = symptomsFinding.answer.trim();
+    const warnText = warningsFinding.answer.trim();
+
+    let combinedText: string;
+    if (symText.toLowerCase().includes(warnText.toLowerCase())) {
+      combinedText = symText;
+    } else if (warnText.toLowerCase().includes(symText.toLowerCase())) {
+      combinedText = warnText;
+    } else {
+      const formattedSym = symText.endsWith(".") ? symText : `${symText}.`;
+      combinedText = `${formattedSym} Warning signs: ${warnText}`;
+    }
+
+    const combinedRefs = uniqueRefs([...symptomsFinding.evidence, ...warningsFinding.evidence]);
+    const evidenceSource =
+      combinedRefs.map((ref) => `${ref.sourceName}, ${ref.sourceSection}`).join("; ") || undefined;
+
+    return {
+      answer: combinedText,
+      evidenceSource,
+      evidence: combinedRefs,
+    };
+  }
+
+  if (hasSymptoms) {
+    return formatAnswer(symptomsFinding);
+  }
+
+  if (hasWarnings) {
+    return formatAnswer(warningsFinding);
+  }
+
+  return {
+    answer: NOT_ESTABLISHED,
+    evidenceSource: undefined,
+    evidence: [],
+  };
+}
+
+/**
  * Reusable Evidence-Category based clinical interaction explanation synthesizer.
  *
- * Evaluates the 12 clinical evidence categories and maps each category
- * directly to the corresponding structured question (Q1–Q12).
+ * Evaluates clinical evidence categories and maps each category
+ * directly to the corresponding canonical structured question (Q1–Q9).
  */
 export function buildInteractionExplanation(
   firstIngredientRxNormCui: string,
@@ -49,16 +133,60 @@ export function buildInteractionExplanation(
     nameById.set(record.ingredientRxNormCui, record.ingredientName);
   }
 
-  const firstName =
-    nameById.get(firstIngredientRxNormCui) ||
-    ddinter?.drugA ||
-    firstIngredientRxNormCui;
-  const secondName =
-    nameById.get(secondIngredientRxNormCui) ||
-    ddinter?.drugB ||
-    secondIngredientRxNormCui;
+  const resolveIngredientName = (
+    cuiOrName: string,
+    otherCuiOrName: string,
+    defaultName: string | undefined,
+  ): string => {
+    if (nameById.has(cuiOrName)) {
+      return nameById.get(cuiOrName)!;
+    }
+    const lower = cuiOrName.trim().toLowerCase();
+    if (nameById.has(lower)) {
+      return nameById.get(lower)!;
+    }
+    if (ddinter) {
+      if (ddinter.drugA && lower === ddinter.drugA.toLowerCase()) {
+        return ddinter.drugA;
+      }
+      if (ddinter.drugB && lower === ddinter.drugB.toLowerCase()) {
+        return ddinter.drugB;
+      }
+      if (ddinter.firstDrugRxNormCui && cuiOrName === ddinter.firstDrugRxNormCui) {
+        return ddinter.drugA;
+      }
+      if (ddinter.secondDrugRxNormCui && cuiOrName === ddinter.secondDrugRxNormCui) {
+        return ddinter.drugB;
+      }
+      const otherLower = otherCuiOrName.trim().toLowerCase();
+      if (
+        (ddinter.drugA && otherLower === ddinter.drugA.toLowerCase()) ||
+        (ddinter.firstDrugRxNormCui && otherCuiOrName === ddinter.firstDrugRxNormCui)
+      ) {
+        return ddinter.drugB;
+      }
+      if (
+        (ddinter.drugB && otherLower === ddinter.drugB.toLowerCase()) ||
+        (ddinter.secondDrugRxNormCui && otherCuiOrName === ddinter.secondDrugRxNormCui)
+      ) {
+        return ddinter.drugA;
+      }
+    }
+    return defaultName || cuiOrName;
+  };
 
-  // 2. Evaluate all 12 evidence categories using EvidenceCategoryEngine
+  const firstName = resolveIngredientName(
+    firstIngredientRxNormCui,
+    secondIngredientRxNormCui,
+    ddinter?.drugA,
+  );
+  const secondName = resolveIngredientName(
+    secondIngredientRxNormCui,
+    firstIngredientRxNormCui,
+    ddinter?.drugB,
+  );
+
+  // 2. Evaluate clinical evidence categories using EvidenceCategoryEngine
   const engine = new EvidenceCategoryEngine(
     firstName,
     secondName,
@@ -69,7 +197,8 @@ export function buildInteractionExplanation(
   const categoryFindings: Record<EvidenceCategory, CategoryAnswer> =
     engine.evaluateAll();
 
-  // 3. Map categories to Q1–Q12 structured answers
+  // 3. Map categories to exactly nine structured answers (Q1–Q9)
+  // Q5 combines symptoms, effects, and warning signs without duplicating generic clinical effects
   const answers: Record<
     AnswerKey,
     {
@@ -82,13 +211,14 @@ export function buildInteractionExplanation(
     severity: formatAnswer(categoryFindings.severity),
     mainEffect: formatAnswer(categoryFindings.main_effect),
     whyItHappens: formatAnswer(categoryFindings.mechanism),
-    symptomsAndEffects: formatAnswer(categoryFindings.symptoms_effects),
-    onset: formatAnswer(categoryFindings.onset),
+    symptomsAndEffects: combineSymptomsAndWarnings(
+      categoryFindings.symptoms_effects,
+      categoryFindings.warning_symptoms,
+      categoryFindings.main_effect,
+    ),
     interactionType: formatAnswer(categoryFindings.interaction_type),
-    drugLevelEffect: formatAnswer(categoryFindings.drug_level_effect),
     monitoring: formatAnswer(categoryFindings.monitoring),
     whatToDo: formatAnswer(categoryFindings.recommended_action),
-    warningSymptoms: formatAnswer(categoryFindings.warning_symptoms),
     patientFactors: formatAnswer(categoryFindings.patient_factors),
   };
 
@@ -113,11 +243,9 @@ export function buildInteractionExplanation(
   const whyItMatters = answers.whyItHappens.answer;
 
   const whatToWatchFor =
-    answers.warningSymptoms.answer !== NOT_ESTABLISHED
-      ? [answers.warningSymptoms.answer]
-      : answers.symptomsAndEffects.answer !== NOT_ESTABLISHED
-        ? [answers.symptomsAndEffects.answer]
-        : [];
+    answers.symptomsAndEffects.answer !== NOT_ESTABLISHED
+      ? [answers.symptomsAndEffects.answer]
+      : [];
 
   const recommendedAction = answers.whatToDo.answer;
 

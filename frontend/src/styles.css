@@ -28,6 +28,26 @@
   --egise-text: #172033;
   --egise-text-secondary: #475569;
   --egise-text-muted: #64748b;
+
+  /* Shared Form-Control Tokens (Subphase 4.1) */
+  --egise-input-radius: 0.75rem;
+  --egise-input-border: var(--egise-border);
+  --egise-input-border-hover: var(--egise-border-strong);
+  --egise-input-border-focus: var(--egise-primary);
+  --egise-input-focus-ring: rgba(37, 99, 166, 0.2);
+  --egise-input-bg: var(--egise-background);
+
+  /* Validation & Error Feedback Tokens */
+  --egise-error: #dc2626;
+  --egise-error-border: #f87171;
+  --egise-error-focus: #ef4444;
+  --egise-error-ring: rgba(239, 68, 68, 0.25);
+  --egise-error-text: #dc2626;
+
+  /* Form-Control State & Button Sizing Tokens */
+  --egise-disabled-opacity: 0.6;
+  --egise-button-radius: 0.75rem;
+  --egise-button-h-md: 2.5rem;
 }
 
 html.dark {
@@ -49,6 +69,49 @@ html.dark {
   --egise-text: #f8fafc;
   --egise-text-secondary: #cbd5e1;
   --egise-text-muted: #94a3b8;
+
+  /* Shared Form-Control Tokens (Subphase 4.1) - dark mode */
+  --egise-input-radius: 0.75rem;
+  --egise-input-border: var(--egise-border);
+  --egise-input-border-hover: var(--egise-border-strong);
+  --egise-input-border-focus: var(--egise-primary);
+  --egise-input-focus-ring: rgba(96, 165, 250, 0.25);
+  --egise-input-bg: var(--egise-background);
+
+  /* Validation & Error Feedback Tokens - dark mode */
+  --egise-error: #ef4444;
+  --egise-error-border: #b91c1c;
+  --egise-error-focus: #f87171;
+  --egise-error-ring: rgba(239, 68, 68, 0.3);
+  --egise-error-text: #f87171;
+
+  /* Form-Control State & Button Sizing Tokens - dark mode */
+  --egise-disabled-opacity: 0.6;
+  --egise-button-radius: 0.75rem;
+  --egise-button-h-md: 2.5rem;
+}
+
+@theme {
+  --font-sans:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  --font-mono:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    "Courier New",
+    monospace;
 }
 
 html {
@@ -60,16 +123,34 @@ html {
     BlinkMacSystemFont,
     "Segoe UI",
     Roboto,
+    "Helvetica Neue",
+    Arial,
     sans-serif;
 
   background: var(--egise-background);
   color: var(--egise-text);
+  overflow-x: clip;
+  scrollbar-gutter: stable;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  overflow-x: clip;
+  container-type: inline-size;
+
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
 
   background-color: var(--egise-background);
   color: var(--egise-text);
@@ -88,8 +169,11 @@ body {
 button,
 input,
 textarea,
-select {
-  font: inherit;
+select,
+optgroup {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 /*
@@ -128,6 +212,65 @@ select {
 
 .egise-card:hover {
   background-color: var(--egise-card-hover);
+}
+
+/*
+ * Shared Form Control Utilities (Subphase 4.1)
+ */
+.egise-input {
+  border-radius: var(--egise-input-radius);
+  border: 1px solid var(--egise-input-border);
+  background-color: var(--egise-input-bg);
+  color: var(--egise-text);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.egise-input:hover:not(:disabled) {
+  border-color: var(--egise-input-border-hover);
+}
+
+.egise-input:focus {
+  outline: none;
+  border-color: var(--egise-input-border-focus);
+  box-shadow: 0 0 0 2px var(--egise-input-focus-ring);
+}
+
+.egise-input:disabled {
+  opacity: var(--egise-disabled-opacity);
+  cursor: not-allowed;
+}
+
+.egise-input-error {
+  border-color: var(--egise-error-border) !important;
+}
+
+.egise-input-error:focus {
+  border-color: var(--egise-error-focus) !important;
+  box-shadow: 0 0 0 2px var(--egise-error-ring) !important;
+}
+
+.egise-button-primary {
+  border-radius: var(--egise-button-radius);
+  background-color: var(--egise-primary);
+  color: #ffffff;
+  transition:
+    opacity 160ms ease,
+    background-color 160ms ease;
+}
+
+html.dark .egise-button-primary {
+  color: #020617;
+}
+
+.egise-button-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.egise-button-primary:disabled {
+  opacity: var(--egise-disabled-opacity);
+  cursor: not-allowed;
 }
 
 /*

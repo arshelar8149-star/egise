@@ -19,6 +19,10 @@ type RxNormDrug = {
   normalizedName: string;
   genericName: string;
   rxNormCui: string;
+  rxAui?: string;
+  dosageForm?: string;
+  route?: string;
+  strength?: string;
   sourceIdentifiers: {
     sourceName: string;
     identifier: string;
@@ -40,22 +44,30 @@ async function importRxNorm() {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => line.split("|"))
-    .filter((fields) => fields[12] === "SCD")
+    .filter((fields) => fields[11] === "RXNORM" && fields[12] === "SCD" && fields[16] === "N")
     .map((fields) => {
       const parsed = parseRxNormConcept(fields[14]);
+      const rxNormCui = fields[0];
+      const rxAui = fields[7];
 
       return {
         displayName: fields[14],
         normalizedName: fields[14].toLowerCase().trim(),
         genericName: fields[14],
-        rxNormCui: fields[7],
+        rxNormCui,
+        rxAui,
         dosageForm: parsed.dosageForm,
         route: parsed.route,
         strength: parsed.strength,
         sourceIdentifiers: [
           {
             sourceName: "RxNorm",
-            identifier: fields[7],
+            identifier: rxNormCui,
+            sourceVersion: "2026-08-03",
+          },
+          {
+            sourceName: "RxNorm_RXAUI",
+            identifier: rxAui,
             sourceVersion: "2026-08-03",
           },
         ],
@@ -91,11 +103,14 @@ async function importRxNorm() {
   console.log(`Imported ${drugs.length} RxNorm medications.`);
 }
 
-importRxNorm()
-  .catch((error) => {
-    console.error("RxNorm import failed:", error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await mongoose.disconnect();
-  });
+// NOTE: Do not invoke automatically against production.
+if (process.env.RUN_PRODUCTION_IMPORTER === "true") {
+  importRxNorm()
+    .catch((error) => {
+      console.error("RxNorm import failed:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await mongoose.disconnect();
+    });
+}
