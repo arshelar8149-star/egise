@@ -34,7 +34,7 @@ export default function AnalysisMetrics({
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {/* Total Medications */}
-      <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
+      <div className="flex h-full min-h-[140px] flex-col rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--egise-text-secondary)]">
             Medications
@@ -67,13 +67,13 @@ export default function AnalysisMetrics({
           </span>
         </div>
 
-        <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
+        <p className="mt-auto pt-2 text-xs text-[var(--egise-text-secondary)]">
           Active regimen drugs analyzed
         </p>
       </div>
 
       {/* Pairs Evaluated */}
-      <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
+      <div className="flex h-full min-h-[140px] flex-col rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--egise-text-secondary)]">
             Pairs Evaluated
@@ -105,11 +105,10 @@ export default function AnalysisMetrics({
             Combinations
           </span>
         </div>
-
       </div>
 
       {/* DDInter Clinical Findings */}
-      <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
+      <div className="flex h-full min-h-[140px] flex-col rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--egise-text-secondary)]">
             DDInter Curated DDIs
@@ -142,7 +141,7 @@ export default function AnalysisMetrics({
           </span>
         </div>
 
-        <div className="mt-1 flex items-center gap-2 text-[11px]">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 text-xs">
           {ddinterMajor > 0 && (
             <span className="font-semibold text-rose-600 dark:text-rose-400">
               {ddinterMajor} Major
@@ -170,7 +169,7 @@ export default function AnalysisMetrics({
       </div>
 
       {/* TWOSIDES Pharmacovigilance */}
-      <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
+      <div className="flex h-full min-h-[140px] flex-col rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition hover:bg-[var(--egise-card-hover)]">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--egise-text-secondary)]">
             TWOSIDES PV Signals
@@ -203,7 +202,7 @@ export default function AnalysisMetrics({
           </span>
         </div>
 
-        <p className="mt-1 text-xs text-[var(--egise-text-secondary)]">
+        <p className="mt-auto pt-2 text-xs text-[var(--egise-text-secondary)]">
           {clinicalExplanationsCount} structured clinical guides
         </p>
       </div>

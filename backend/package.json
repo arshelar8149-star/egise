@@ -13,18 +13,30 @@
     "test:lookup": "tsx src/scripts/testDrugLookupCompatibility.ts",
     "test:backup-hardening": "tsx src/scripts/testBackupRestoreHardening.ts",
     "test:backup-collision": "tsx src/scripts/testBackupCollision.ts",
-    "test:safe-imports": "tsx src/scripts/testSafeImports.ts"
+    "test:safe-imports": "tsx src/scripts/testSafeImports.ts",
+    "test:phase3": "tsx src/scripts/testNineQuestionsStructure.ts",
+    "test:phase3-combo": "tsx src/scripts/testCombinationProductCorrectness.ts",
+    "test:phase3-dailymed": "tsx src/scripts/testDailyMedReliabilityAndDDInter.ts",
+    "test:phase3-explanation": "tsx src/scripts/checkInteractionExplanation.ts",
+    "test:phase4b-drug-info": "tsx src/scripts/testPhase4BDrugInformation.ts",
+    "test:step5": "tsx ../tests/testStep5EvidenceQuality.ts",
+    "test:search-regex": "tsx src/scripts/testMedicationSearchRegex.ts",
+    "test:auth-validation": "tsx src/scripts/testAuthValidation.ts"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.0.0",
     "fast-xml-parser": "^5.11.2",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.0.0"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
     "tsx": "^4.0.0",
     "typescript": "~5.7.2"

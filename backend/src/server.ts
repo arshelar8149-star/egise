@@ -4,6 +4,8 @@ import express from "express";
 import { connectToDatabase } from "./database.js";
 import drugRouter from "./routes/drugRoutes.js";
 import interactionRouter from "./routes/interactionRoutes.js";
+import authRouter from "./routes/authRoutes.js";
+import historyRouter from "./routes/historyRoutes.js";
 
 const app = express();
 
@@ -22,8 +24,10 @@ app.get("/health", (_request, response) => {
   });
 });
 
+app.use("/api/auth", authRouter);
 app.use("/api/drugs", drugRouter);
 app.use("/api/interactions", interactionRouter);
+app.use("/api/history", historyRouter);
 
 async function startServer(): Promise<void> {
   try {

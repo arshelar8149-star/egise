@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   getDrugInformation,
   searchDrugs,
+  type DrugClassificationItem,
+  type DrugEvidenceSection,
   type DrugInformation,
 } from "../api/client";
 import DosageFormVisual from "../components/common/DosageFormVisual";
@@ -13,7 +15,7 @@ type DrugInformationPageProps = {
   initialRxNormCui?: string;
 };
 
-const NOT_AVAILABLE = "Not available in the indexed AEGIS data.";
+const NOT_AVAILABLE = "Information not available";
 
 export default function DrugInformationPage({
   initialRxNormCui,
@@ -31,11 +33,17 @@ export default function DrugInformationPage({
   const searchControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!initialRxNormCui) {
+    const cuiToLoad =
+      initialRxNormCui ||
+      (typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("cui") || undefined
+        : undefined);
+
+    if (!cuiToLoad) {
       return;
     }
 
-    void loadDrugInformation(initialRxNormCui);
+    void loadDrugInformation(cuiToLoad);
   }, [initialRxNormCui]);
 
   async function loadDrugInformation(rxNormCui: string) {
@@ -48,13 +56,23 @@ export default function DrugInformationPage({
       setSelectedDrug(information);
       setQuery(information.displayName);
       setResults([]);
+
+      if (typeof window !== "undefined" && window.history) {
+        const currentSearch = new URLSearchParams(window.location.search);
+        currentSearch.set("cui", rxNormCui);
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}?${currentSearch.toString()}`,
+        );
+      }
     } catch (loadError: unknown) {
       setSelectedDrug(null);
 
       if (loadError instanceof Error) {
         setError(loadError.message);
       } else {
-        setError("Unable to retrieve medication information.");
+        setError("Detailed information is not currently available for this medication in the indexed AEGIS data.");
       }
     } finally {
       setLoadingDetails(false);
@@ -88,12 +106,6 @@ export default function DrugInformationPage({
       const medications = await searchDrugs(trimmed, controller.signal);
 
       setResults(medications);
-
-      if (medications.length === 0) {
-        setError(
-          "No matching medication was found in the indexed AEGIS data.",
-        );
-      }
     } catch (searchError: unknown) {
       if (searchError instanceof Error && searchError.name === "AbortError") {
         return;
@@ -173,13 +185,13 @@ export default function DrugInformationPage({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Enter a medication name"
-              className="min-w-0 flex-1 rounded-lg border border-[var(--egise-border-strong)] bg-[var(--egise-background)] px-3 py-2.5 text-sm text-[var(--egise-text)] outline-none transition placeholder:text-[var(--egise-text-muted)] focus:border-[var(--egise-primary)] focus:ring-2 focus:ring-[var(--egise-primary-soft)]"
+              className="min-w-0 flex-1 rounded-xl border border-[var(--egise-border-strong)] bg-[var(--egise-background)] px-3.5 py-2.5 text-sm text-[var(--egise-text)] outline-none transition placeholder:text-[var(--egise-text-muted)] focus:border-[var(--egise-primary)] focus:ring-2 focus:ring-[var(--egise-primary-soft)]"
             />
 
             <button
               type="submit"
               disabled={loadingSearch}
-              className="rounded-lg bg-[var(--egise-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-xl bg-[var(--egise-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loadingSearch ? "Searching..." : "Search"}
             </button>
@@ -230,7 +242,7 @@ export default function DrugInformationPage({
           </div>
         )}
 
-        {error && (
+        {error && selectedDrug && (
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
             {error}
           </div>
@@ -261,6 +273,18 @@ export default function DrugInformationPage({
           selectedDrug.dosageFormCategory || parsed.dosageFormCategory;
         const route = selectedDrug.route || parsed.route;
         const strength = selectedDrug.strength || parsed.strength;
+        const classificationList: (string | DrugClassificationItem)[] =
+          selectedDrug.classifications && selectedDrug.classifications.length > 0
+            ? selectedDrug.classifications
+            : selectedDrug.classification
+              ? Array.isArray(selectedDrug.classification)
+                ? selectedDrug.classification
+                : [selectedDrug.classification]
+              : [];
+        const sideEffectsList: (string | DrugEvidenceSection)[] =
+          selectedDrug.sideEffects ?? [];
+        const precautionsList: (string | DrugEvidenceSection)[] =
+          selectedDrug.precautions ?? [];
 
         return (
           <div className="space-y-5">
@@ -304,6 +328,13 @@ export default function DrugInformationPage({
                   label="Generic name"
                   value={selectedDrug.genericName ?? NOT_AVAILABLE}
                 />
+
+                {selectedDrug.activeIngredients && selectedDrug.activeIngredients.length > 0 && (
+                  <InformationCell
+                    label="Active Ingredients"
+                    value={selectedDrug.activeIngredients.map((i) => i.ingredientName).join(", ")}
+                  />
+                )}
               </div>
             </div>
 
@@ -338,7 +369,7 @@ export default function DrugInformationPage({
                       <p className="text-sm font-bold text-[var(--egise-text)]">
                         {dosageForm || "Dosage form not established"}
                       </p>
-                      <p className="text-[11px] text-[var(--egise-text-muted)]">
+                      <p className="text-xs text-[var(--egise-text-muted)]">
                         {parsed.rawDoseForm || "Formulation not established"}
                       </p>
                     </div>
@@ -354,154 +385,333 @@ export default function DrugInformationPage({
                 {/* Strength */}
                 <InformationCell
                   label="Strength"
-                  value={strength || NOT_AVAILABLE}
+                  value={strength || "Strength not established"}
                   mono={Boolean(strength)}
                 />
               </div>
             </div>
 
-          {/* Classification */}
-          <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
-            <SectionHeading title="Classification" />
+            {/* 1. Drug Classification */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Drug Classification" />
 
-            <p className="mt-3 text-sm leading-6 text-[var(--egise-text-secondary)]">
-              Therapeutic classification is{" "}
-              <span className="font-semibold text-[var(--egise-text)]">
-                not available in the current indexed AEGIS drug record
-              </span>
-              . No classification has been inferred.
-            </p>
-          </div>
+              {classificationList.length > 0 ? (
+                <div className="mt-3 space-y-2">
+                  {classificationList.map((item, idx) => (
+                    <ClassificationItemView
+                      key={typeof item === "string" ? item : `${item.system}-${item.className}-${idx}`}
+                      item={item}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Classification Not Available
+                  </p>
 
-          {/* Names and identifiers */}
-          <div className="grid gap-5 lg:grid-cols-2">
-            <InformationListCard
-              title="Brand names"
-              items={selectedDrug.brandNames}
-              emptyText="No brand names are stored in the indexed record."
-            />
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    Classification information is not available in the indexed data.
+                  </p>
 
-            <InformationListCard
-              title="Synonyms"
-              items={selectedDrug.synonyms}
-              emptyText="No synonyms are stored in the indexed record."
-            />
-          </div>
-
-          {/* Related interactions */}
-          <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
-            <SectionHeading title="Related Interactions" />
-
-            <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-4 py-3">
-              <p className="text-sm leading-6 text-[var(--egise-text-secondary)]">
-                Related DDInter and TWOSIDES evidence is evaluated during
-                polypharmacy analysis. This medication information view does
-                not infer interaction results without a selected medication
-                pair.
-              </p>
+                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                    Therapeutic classification has not been inferred from the medication name. This does not indicate that the drug lacks pharmacological action or interaction risk.
+                  </p>
+                </div>
+              )}
             </div>
-          </div>
 
-          {/* Evidence */}
-          <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
-            <SectionHeading title="Evidence" />
+            {/* 2. Side Effects */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Side Effects" />
 
-            {sourceIdentifiers.length > 0 ? (
-              <div className="mt-4 space-y-3">
-                {sourceIdentifiers.map((source, index) => (
-                  <div
-                    key={`${source.sourceName}-${source.identifier}-${index}`}
-                    className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-[var(--egise-text)]">
-                        {source.sourceName}
-                      </p>
-
-                      <span className="font-mono text-xs text-[var(--egise-text-muted)]">
-                        {source.identifier}
-                      </span>
-                    </div>
-
-                    {source.sourceVersion && (
-                      <p className="mt-1 text-xs text-[var(--egise-text-muted)]">
-                        Version: {source.sourceVersion}
-                      </p>
-                    )}
-
-                    {source.sourceUrl && (
-                      <a
-                        href={source.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-2 inline-block text-xs font-semibold text-[var(--egise-primary)] hover:underline"
+              {sideEffectsList.length > 0 ? (
+                <div className="mt-3 space-y-3">
+                  {sideEffectsList.map((effect, idx) =>
+                    typeof effect === "string" ? (
+                      <span
+                        key={effect}
+                        className="inline-block rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1.5 text-xs font-medium text-[var(--egise-text-secondary)]"
                       >
-                        View source
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 text-sm text-[var(--egise-text-secondary)]">
-                {NOT_AVAILABLE}
-              </p>
-            )}
-          </div>
+                        {effect}
+                      </span>
+                    ) : (
+                      <EvidenceSectionCard
+                        key={`${effect.setId || ""}-${effect.title}-${idx}`}
+                        section={effect}
+                      />
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Side Effects Information Not Available
+                  </p>
 
-          {/* Source metadata */}
-          {sourceMetadata.length > 0 && (
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    Side effects information is not available in the indexed data.
+                  </p>
+
+                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                    Absence of indexed side effect listings does not imply that this medication is free of adverse effects. Always consult official drug labeling or a licensed healthcare provider.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Precautions */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Precautions" />
+
+              {precautionsList.length > 0 ? (
+                <div className="mt-3 space-y-3">
+                  {precautionsList.map((precaution, idx) =>
+                    typeof precaution === "string" ? (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs leading-5 text-[var(--egise-text-secondary)]"
+                      >
+                        {precaution}
+                      </div>
+                    ) : (
+                      <EvidenceSectionCard
+                        key={`${precaution.setId || ""}-${precaution.title}-${idx}`}
+                        section={precaution}
+                        variant={precaution.isBoxedWarning ? "boxed" : "standard"}
+                      />
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Precautions Not Available
+                  </p>
+
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    Precautions and warnings are not available in the indexed data.
+                  </p>
+
+                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                    Absence of precautions in this reference does not indicate that the medication has no warnings, contraindications, or required clinical monitoring.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Related interactions */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Related Interactions" />
+
+              <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                <p className="text-sm font-semibold text-[var(--egise-text)]">
+                  Pair-Specific Evaluation Required
+                </p>
+
+                <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                  Related DDInter and TWOSIDES evidence is evaluated during
+                  polypharmacy analysis for paired medications. This medication
+                  reference view does not evaluate interactions without a
+                  selected medication pair.
+                </p>
+
+                <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                  Absence of interaction listings here does not indicate that this
+                  medication has no interactions or is safe to co-administer with
+                  other drugs.
+                </p>
+              </div>
+            </div>
+
+            {/* Evidence */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Evidence" />
+
+              {sourceIdentifiers.length > 0 ? (
+                <div className="mt-4 space-y-3">
+                  {sourceIdentifiers.map((source, index) => (
+                    <div
+                      key={`${source.sourceName}-${source.identifier}-${index}`}
+                      className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[var(--egise-text)]">
+                          {source.sourceName}
+                        </p>
+
+                        <span className="font-mono text-xs text-[var(--egise-text-muted)]">
+                          {source.identifier}
+                        </span>
+                      </div>
+
+                      {source.sourceVersion && (
+                        <p className="mt-1 text-xs text-[var(--egise-text-muted)]">
+                          Version: {source.sourceVersion}
+                        </p>
+                      )}
+
+                      {source.sourceUrl && (
+                        <a
+                          href={source.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 inline-block text-xs font-semibold text-[var(--egise-primary)] hover:underline"
+                        >
+                          View source
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Source Evidence Not Available
+                  </p>
+
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    No external repository identifiers (such as DailyMed, DDInter, or TWOSIDES) are currently indexed for this medication concept.
+                  </p>
+
+                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                    This does not establish that no clinical evidence exists or that the medication is free of interaction risk.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Source metadata */}
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
               <SectionHeading title="Source Metadata" />
 
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--egise-border)]">
-                      <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
-                        Source
-                      </th>
+              {sourceMetadata.length > 0 ? (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--egise-border)]">
+                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                          Source
+                        </th>
 
-                      <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
-                        Version
-                      </th>
+                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                          Version
+                        </th>
 
-                      <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
-                        Retrieved
-                      </th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {sourceMetadata.map((source, index) => (
-                      <tr
-                        key={`${source.sourceName}-${source.retrievedAt}-${index}`}
-                        className="border-b border-[var(--egise-border)] last:border-0"
-                      >
-                        <td className="px-3 py-3 text-[var(--egise-text)]">
-                          {source.sourceName}
-                        </td>
-
-                        <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
-                          {source.sourceVersion ?? NOT_AVAILABLE}
-                        </td>
-
-                        <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
-                          {formatDate(source.retrievedAt)}
-                        </td>
+                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                          Retrieved
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    })()}
+                    </thead>
 
-      {/* Empty state */}
-      {!selectedDrug && !loadingDetails && !searchStarted && (
+                    <tbody>
+                      {sourceMetadata.map((source, index) => (
+                        <tr
+                          key={`${source.sourceName}-${source.retrievedAt}-${index}`}
+                          className="border-b border-[var(--egise-border)] last:border-0"
+                        >
+                          <td className="px-3 py-3 text-[var(--egise-text)]">
+                            {source.sourceName}
+                          </td>
+
+                          <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
+                            {source.sourceVersion ?? "Information not available"}
+                          </td>
+
+                          <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
+                            {formatDate(source.retrievedAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Metadata Not Available
+                  </p>
+
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    Source ingestion metadata is not available for this medication record.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Drug Not Found State */}
+      {!selectedDrug && !loadingDetails && searchStarted && !loadingSearch && results.length === 0 && !error && (
+        <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-6 py-12 text-center shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/30 dark:text-amber-400">
+            <svg
+              className="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={1.8}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+              />
+            </svg>
+          </div>
+
+          <h2 className="mt-4 text-base font-semibold text-[var(--egise-text)]">
+            Medication Not Found
+          </h2>
+
+          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[var(--egise-text-secondary)]">
+            No medication concept matching &ldquo;<span className="font-semibold text-[var(--egise-text)]">{query.trim()}</span>&rdquo; was found in the indexed AEGIS database.
+          </p>
+
+          <div className="mx-auto mt-4 max-w-lg rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs leading-5 text-[var(--egise-text-muted)]">
+            <strong className="font-semibold text-[var(--egise-text)]">Clinical Caution:</strong>{" "}
+            Absence from indexed search results does not establish that the medication is safe, inactive, or free of interaction risk. Verify the medication spelling or consult clinical reference sources.
+          </div>
+        </div>
+      )}
+
+      {/* Detailed Information Unavailable / Error State */}
+      {!selectedDrug && !loadingDetails && error && (
+        <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-6 py-12 text-center shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]">
+            <svg
+              className="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={1.8}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z"
+              />
+            </svg>
+          </div>
+
+          <h2 className="mt-4 text-base font-semibold text-[var(--egise-text)]">
+            Detailed Information Not Available
+          </h2>
+
+          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[var(--egise-text-secondary)]">
+            {error}
+          </p>
+
+          <div className="mx-auto mt-4 max-w-lg rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs leading-5 text-[var(--egise-text-muted)]">
+            <strong className="font-semibold text-[var(--egise-text)]">Clinical Caution:</strong>{" "}
+            Unavailability of detailed drug records in AEGIS does not indicate that no interaction or clinical risk exists for this medication.
+          </div>
+        </div>
+      )}
+
+      {/* Initial Search Prompt */}
+      {!selectedDrug && !loadingDetails && !searchStarted && !error && (
         <div className="rounded-xl border border-dashed border-[var(--egise-border-strong)] bg-[var(--egise-card)] px-6 py-12 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]">
             <svg
@@ -565,35 +775,224 @@ function InformationCell({
   );
 }
 
-function InformationListCard({
-  title,
-  items,
-  emptyText,
+function ClassificationItemView({
+  item,
 }: {
-  title: string;
-  items: string[];
-  emptyText: string;
+  item: string | DrugClassificationItem;
 }) {
-  return (
-    <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
-      <SectionHeading title={title} />
+  if (typeof item === "string") {
+    return (
+      <span className="inline-block rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1.5 text-xs font-semibold text-[var(--egise-primary)]">
+        {item}
+      </span>
+    );
+  }
 
-      {items.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {items.map((item) => (
-            <span
-              key={item}
-              className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1.5 text-xs font-medium text-[var(--egise-text-secondary)]"
-            >
-              {item}
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--egise-primary)]">
+          {item.system}
+        </span>
+        <span className="font-semibold text-[var(--egise-text)]">
+          {item.className}
+        </span>
+        {item.code && (
+          <span className="font-mono text-xs text-[var(--egise-text-muted)]">
+            [{item.code}]
+          </span>
+        )}
+      </div>
+
+      {item.sourceUrl && (
+        <a
+          href={item.sourceUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center text-xs font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
+        >
+          View source
+        </a>
+      )}
+    </div>
+  );
+}
+
+function EvidenceSectionCard({
+  section,
+  variant = "standard",
+}: {
+  section: DrugEvidenceSection;
+  variant?: "standard" | "boxed";
+}) {
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
+  const isBoxed = variant === "boxed" || Boolean(section.isBoxedWarning);
+  const isMonitoring = section.category === "monitoring";
+  const hasBullets = Boolean(section.bullets && section.bullets.length > 0);
+  const allSources = section.sources && section.sources.length > 0 ? section.sources : [];
+  const primarySource = allSources[0] || {
+    labelTitle: section.labelTitle,
+    setId: section.setId,
+    sourceName: section.sourceName || "DailyMed",
+    sourceUrl: section.sourceUrl,
+  };
+
+  return (
+    <div
+      className={`rounded-xl border p-4 transition ${
+        isBoxed
+          ? "border-amber-400/80 bg-amber-50/60 dark:border-amber-700/60 dark:bg-amber-950/20"
+          : isMonitoring
+            ? "border-blue-300/80 bg-blue-50/40 dark:border-blue-900/50 dark:bg-blue-950/15"
+            : "border-[var(--egise-border)] bg-[var(--egise-background)]"
+      }`}
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isBoxed && (
+            <span className="rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white dark:bg-amber-700">
+              Boxed Warning
             </span>
-          ))}
+          )}
+          {isMonitoring && (
+            <span className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white dark:bg-blue-700">
+              Monitoring & Risk Factors
+            </span>
+          )}
+          <h3 className="text-sm font-bold text-[var(--egise-text)]">
+            {section.title}
+          </h3>
         </div>
+
+        {section.ingredientName && (
+          <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-xs font-semibold text-[var(--egise-primary)]">
+            Ingredient: {section.ingredientName}
+          </span>
+        )}
+      </div>
+
+      {/* Bullets or concise text */}
+      {hasBullets && section.bullets ? (
+        <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[var(--egise-text-secondary)]">
+          {section.bullets.map((bullet, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--egise-primary)]" />
+              <span className="flex-1 text-[var(--egise-text)]">{bullet}</span>
+            </li>
+          ))}
+        </ul>
       ) : (
-        <p className="mt-3 text-sm text-[var(--egise-text-muted)]">
-          {emptyText}
+        <p className="mt-2 text-xs leading-relaxed text-[var(--egise-text-secondary)] whitespace-pre-line">
+          {section.text}
         </p>
       )}
+
+      {/* Expandable original source details */}
+      {section.originalText && section.originalText !== section.text && (
+        <div className="mt-2.5">
+          <button
+            type="button"
+            onClick={() => setShowOriginal(!showOriginal)}
+            className="text-xs font-semibold text-[var(--egise-primary)] hover:underline focus:outline-none"
+          >
+            {showOriginal ? "Hide original DailyMed text" : "View original DailyMed text"}
+          </button>
+
+          {showOriginal && (
+            <div className="mt-2 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs leading-relaxed text-[var(--egise-text-secondary)]">
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+                Original DailyMed SPL Excerpt
+              </p>
+              <p className="whitespace-pre-line text-xs font-mono">{section.originalText}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Provenance & Source Label links */}
+      <div className="mt-3 border-t border-[var(--egise-border)] pt-2 text-[11px] text-[var(--egise-text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {allSources.length > 1 ? (
+              <span className="font-medium text-[var(--egise-text)]">
+                Consolidated across {allSources.length} manufacturer labels
+              </span>
+            ) : primarySource.labelTitle ? (
+              <span className="truncate max-w-xs sm:max-w-md font-medium text-[var(--egise-text)]">
+                Label: {primarySource.labelTitle}
+              </span>
+            ) : (
+              <span>Source: DailyMed</span>
+            )}
+
+            {primarySource.setId && (
+              <span className="font-mono">
+                Set ID: {primarySource.setId.slice(0, 8)}…
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            {allSources.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSources(!showAllSources)}
+                className="font-semibold text-[var(--egise-primary)] hover:underline focus:outline-none"
+              >
+                {showAllSources ? "Hide all sources" : `View all ${allSources.length} sources`}
+              </button>
+            )}
+
+            {primarySource.sourceUrl && (
+              <a
+                href={primarySource.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
+              >
+                View DailyMed label
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Expanded list of contributing manufacturer labels */}
+        {showAllSources && allSources.length > 1 && (
+          <div className="mt-2 space-y-1.5 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-card)] p-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+              Contributing Manufacturer Labels ({allSources.length})
+            </p>
+            <div className="divide-y divide-[var(--egise-border)]">
+              {allSources.map((src, sIdx) => (
+                <div key={src.setId || sIdx} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-[var(--egise-text)]">
+                      {src.labelTitle || "DailyMed Label"}
+                    </p>
+                    {src.setId && (
+                      <p className="font-mono text-[10px] text-[var(--egise-text-muted)]">
+                        Set ID: {src.setId}
+                      </p>
+                    )}
+                  </div>
+                  {src.sourceUrl && (
+                    <a
+                      href={src.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
+                    >
+                      View label
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

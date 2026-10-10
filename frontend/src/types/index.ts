@@ -94,23 +94,30 @@ export type ClinicalInteractionExplanation = {
   whatToWatchFor: string[];
   recommendedAction: string;
 
-  // New structured 12-question answers
+  // Canonical structured nine-question answers (Q1–Q9)
   answers?: {
     isInteraction?: ClinicalInteractionAnswer;
     severity?: ClinicalInteractionAnswer;
     mainEffect?: ClinicalInteractionAnswer;
     whyItHappens?: ClinicalInteractionAnswer;
     symptomsAndEffects?: ClinicalInteractionAnswer;
-    onset?: ClinicalInteractionAnswer;
     interactionType?: ClinicalInteractionAnswer;
-    drugLevelEffect?: ClinicalInteractionAnswer;
     monitoring?: ClinicalInteractionAnswer;
     whatToDo?: ClinicalInteractionAnswer;
-    warningSymptoms?: ClinicalInteractionAnswer;
     patientFactors?: ClinicalInteractionAnswer;
   };
 
   clinicalSource: ClinicalSource;
+};
+
+export type IngredientPairResult = {
+  firstIngredientRxNormCui: string;
+  secondIngredientRxNormCui: string;
+  firstIngredientName?: string;
+  secondIngredientName?: string;
+  interaction?: InteractionResult;
+  ddinterInteraction?: DDInterInteraction;
+  clinicalExplanation?: ClinicalInteractionExplanation;
 };
 
 export type PairResult = {
@@ -122,6 +129,8 @@ export type PairResult = {
   interaction?: InteractionResult;
   ddinterInteraction?: DDInterInteraction;
   clinicalExplanation?: ClinicalInteractionExplanation;
+  ingredientPairResults?: IngredientPairResult[];
+  lookupStatus?: "evaluated" | "unmapped_ingredient";
 };
 
 export type AnalysisResponse = {
@@ -137,6 +146,9 @@ export type AnalysisResponse = {
 
 export type ActiveView =
   | "home"
+  | "dashboard"
+  | "profile"
+  | "history"
   | "analyzer"
   | "results"
   | "matrix"
@@ -144,7 +156,10 @@ export type ActiveView =
   | "drug-info"
   | "evidence"
   | "reports"
-  | "about";
+  | "about"
+  | "help"
+  | "login"
+  | "signup";
 
 export type RiskLevel =
   | "High"
@@ -155,4 +170,117 @@ export type RiskLevel =
 export type MedicationPair = {
   first: Medication;
   second: Medication;
+};
+
+export type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type LoginCredentials = {
+  email: string;
+  password: string;
+};
+
+export type RegisterData = {
+  name: string;
+  email: string;
+  password: string;
+};
+
+export type UpdateProfileData = {
+  name: string;
+};
+
+export type UpdateProfileResponse = {
+  message?: string;
+  user: AuthUser;
+};
+
+export type AuthResponse = {
+  message?: string;
+  token: string;
+  user: AuthUser;
+};
+
+export type MeResponse = {
+  user: AuthUser;
+};
+
+export type AuthContextValue = {
+  user: AuthUser | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  login: (credentials: LoginCredentials) => Promise<void>;
+  register: (data: RegisterData) => Promise<void>;
+  logout: () => void;
+  refreshUser: () => Promise<void>;
+  updateProfile: (data: UpdateProfileData) => Promise<void>;
+};
+
+export type HistorySeverity =
+  | "Major"
+  | "Moderate"
+  | "Minor"
+  | "None"
+  | "Unknown";
+
+export type HistoryPairSeverity = HistorySeverity | "PV Signal";
+
+export type HistoryMedicationItem = {
+  rxNormCui: string;
+  name: string;
+  genericName?: string;
+  dosageForm?: string;
+};
+
+export type HistorySeverityCounts = {
+  major: number;
+  moderate: number;
+  minor: number;
+  unknown: number;
+  none: number;
+};
+
+export type HistorySummaryPair = {
+  drugA: string;
+  drugB: string;
+  severity: HistoryPairSeverity;
+  mechanismSnippet?: string;
+};
+
+export type CreateHistoryPayload = {
+  medications: HistoryMedicationItem[];
+  pairCount: number;
+  highestSeverity: HistorySeverity;
+  severityCounts: HistorySeverityCounts;
+  summaryPairs?: HistorySummaryPair[];
+};
+
+export type HistoryRecord = {
+  _id: string;
+  userId: string;
+  medications: HistoryMedicationItem[];
+  pairCount: number;
+  highestSeverity: HistorySeverity;
+  severityCounts: HistorySeverityCounts;
+  summaryPairs?: HistorySummaryPair[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SaveHistoryResponse = {
+  message: string;
+  record: HistoryRecord;
+};
+
+export type PaginatedHistoryResponse = {
+  records: HistoryRecord[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 };

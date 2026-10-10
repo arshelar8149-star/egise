@@ -117,7 +117,7 @@ export default function DisclaimerBanner({
               Institutional Medical &amp; Regulatory Safety Notice
             </h4>
 
-            <span className="rounded-md bg-blue-800 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white dark:bg-blue-500 dark:text-slate-950">
+            <span className="rounded-md bg-blue-800 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white dark:bg-blue-500 dark:text-slate-950">
               Research Prototype
             </span>
           </div>

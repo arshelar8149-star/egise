@@ -1,5 +1,6 @@
-import { useState } from "react";
-
+import { useState, useEffect, useRef } from "react";
+import { useAuth } from "../../context/AuthContext";
+import { VIEW_ROUTES } from "../../lib/navigation";
 import type { ActiveView, Medication } from "../../types";
 
 type NavbarProps = {
@@ -19,18 +20,86 @@ export default function Navbar({
   theme,
   onToggleTheme,
 }: NavbarProps) {
+  const { user, isAuthenticated, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Prevent background page scrolling while the mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  // Handle Escape key and outside click/tap
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        drawerRef.current &&
+        !drawerRef.current.contains(event.target as Node) &&
+        menuButtonRef.current &&
+        !menuButtonRef.current.contains(event.target as Node)
+      ) {
+        setMobileMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [mobileMenuOpen]);
+
+  // Close drawer if viewport expands to desktop width (>= 1024px)
+  useEffect(() => {
+    function handleResize() {
+      if (window.innerWidth >= 1024) {
+        setMobileMenuOpen(false);
+      }
+    }
+
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const navItems: {
     id: ActiveView;
     label: string;
+    shortLabel?: string;
     badge?: number;
     enabled?: boolean;
   }[] = [
-    { id: "home", label: "Home" },
+    ...(isAuthenticated
+      ? [
+          { id: "dashboard" as const, label: "Dashboard", shortLabel: "Dashboard" },
+          { id: "profile" as const, label: "Profile", shortLabel: "Profile" },
+          { id: "history" as const, label: "History", shortLabel: "History" },
+        ]
+      : []),
+    { id: "home", label: "Home", shortLabel: "Home" },
     {
       id: "analyzer",
       label: "Polypharmacy Analyzer",
+      shortLabel: "Analyzer",
       badge:
         selectedMedications.length > 0
           ? selectedMedications.length
@@ -39,12 +108,14 @@ export default function Navbar({
     {
       id: "results",
       label: "Analysis Results",
+      shortLabel: "Results",
       enabled: hasResults || selectedMedications.length >= 2,
     },
-    { id: "drug-info", label: "Drug Information" },
-    { id: "evidence", label: "Evidence Center" },
-    { id: "reports", label: "Reports", enabled: hasResults },
-    { id: "about", label: "About" },
+    { id: "drug-info", label: "Drug Information", shortLabel: "Drug Info" },
+    { id: "evidence", label: "Evidence Center", shortLabel: "Evidence" },
+    { id: "reports", label: "Reports", shortLabel: "Reports", enabled: hasResults },
+    { id: "about", label: "About", shortLabel: "About" },
+    { id: "help", label: "Help", shortLabel: "Help" },
   ];
 
   function handleSelect(view: ActiveView) {
@@ -54,26 +125,29 @@ export default function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[var(--egise-border)] bg-[var(--egise-card)]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-screen-2xl items-center justify-between px-3 py-2.5 sm:px-6 lg:px-4 xl:px-6 2xl:px-8">
         {/* Brand */}
-        <button
-          type="button"
-          onClick={() => handleSelect("home")}
-          className="flex cursor-pointer items-center gap-3 text-left select-none"
+        <a
+          href={VIEW_ROUTES.home}
+          onClick={(e) => {
+            e.preventDefault();
+            handleSelect("home");
+          }}
+          className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-lg p-1"
           aria-label="Go to AEGIS home"
         >
           {/* Actual AEGIS Logo */}
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-[var(--egise-border)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-[var(--egise-border)] sm:h-10 sm:w-10">
             <img
               src="/egise-logo.png"
               alt="AEGIS"
-              className="h-14 w-14 max-w-none object-contain"
+              className="h-12 w-12 max-w-none object-contain sm:h-14 sm:w-14"
             />
           </div>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-bold tracking-tight text-[var(--egise-text)]">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-base font-bold tracking-tight text-[var(--egise-text)] sm:text-lg">
                 AEGIS
               </span>
 
@@ -82,51 +156,75 @@ export default function Navbar({
               </span>
             </div>
 
-            <p className="text-[11px] font-medium text-[var(--egise-text-muted)]">
+            <p className="hidden truncate text-xs font-medium text-[var(--egise-text-muted)] sm:block">
               Drug Interaction &amp; Polypharmacy Platform
             </p>
           </div>
-        </button>
+        </a>
 
-        {/* Desktop navigation */}
-        <nav className="hidden items-center gap-1 xl:flex">
+        {/* Desktop navigation: functional and non-overflowing at 1024px (lg), 1280px (xl), and 1366px */}
+        <nav
+          className="hidden items-center gap-1 lg:flex xl:gap-1.5 2xl:gap-2"
+          aria-label="Main navigation"
+        >
           {navItems.map((item) => {
             const isActive = currentView === item.id;
             const isClickable = item.enabled !== false;
+            const href = VIEW_ROUTES[item.id] || "/";
+
+            if (!isClickable) {
+              return (
+                <span
+                  key={item.id}
+                  aria-disabled="true"
+                  className="relative flex cursor-not-allowed items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-[var(--egise-text-muted)] opacity-50 select-none lg:px-2 xl:px-2.5"
+                >
+                  <span className="lg:hidden xl:inline">{item.label}</span>
+                  <span className="hidden lg:inline xl:hidden">
+                    {item.shortLabel ?? item.label}
+                  </span>
+                </span>
+              );
+            }
 
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => isClickable && handleSelect(item.id)}
-                disabled={!isClickable}
-                className={`relative flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                href={href}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelect(item.id);
+                }}
+                aria-current={isActive ? "page" : undefined}
+                className={`relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] lg:px-2 xl:px-2.5 ${
                   isActive
-                    ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
-                    : isClickable
-                      ? "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
-                      : "cursor-not-allowed text-[var(--egise-text-muted)] opacity-60"
+                    ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] font-bold shadow-2xs"
+                    : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
                 }`}
               >
-                <span>{item.label}</span>
+                {/* Short label on 1024px; full label on 1280px+ */}
+                <span className="lg:hidden xl:inline">{item.label}</span>
+                <span className="hidden lg:inline xl:hidden">
+                  {item.shortLabel ?? item.label}
+                </span>
 
                 {typeof item.badge === "number" && (
                   <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] px-1 text-[10px] font-bold text-[var(--egise-primary)]">
                     {item.badge}
                   </span>
                 )}
-              </button>
+              </a>
             );
           })}
         </nav>
 
-        {/* Right actions */}
-        <div className="hidden items-center gap-2 xl:flex">
+        {/* Right actions: Theme toggle & Clinician Auth */}
+        <div className="hidden items-center gap-2 lg:flex xl:gap-2.5">
           {/* Theme toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--egise-border)] text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--egise-border)] text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] sm:h-9 sm:w-9"
             aria-label={
               theme === "light"
                 ? "Switch to dark mode"
@@ -170,37 +268,66 @@ export default function Navbar({
             )}
           </button>
 
-          {/* Analyze button */}
-          <button
-            type="button"
-            onClick={() => handleSelect("analyzer")}
-            className="flex items-center gap-2 rounded-md bg-[var(--egise-primary)] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:opacity-90 active:opacity-80 dark:text-slate-950"
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
+          {/* Authentication actions */}
+          {isAuthenticated ? (
+            <div className="flex items-center gap-1.5">
+              <a
+                href={VIEW_ROUTES.dashboard}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelect("dashboard");
+                }}
+                className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] hover:bg-[var(--egise-card-hover)] ${
+                  currentView === "dashboard"
+                    ? "border-[var(--egise-primary)]/40 bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
+                    : "border-[var(--egise-border)] bg-[var(--egise-card)] text-[var(--egise-text)]"
+                }`}
+                title="Go to Clinical Dashboard"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--egise-primary)] text-[10px] font-bold text-white">
+                  {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
+                </span>
+                <span className="max-w-[95px] truncate xl:max-w-[120px]">
+                  {user?.name}
+                </span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  logout();
+                  handleSelect("home");
+                }}
+                className="cursor-pointer rounded-md border border-[var(--egise-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                title="Log Out"
+              >
+                Log Out
+              </button>
+            </div>
+          ) : (
+            <a
+              href={VIEW_ROUTES.login}
+              onClick={(e) => {
+                e.preventDefault();
+                handleSelect("login");
+              }}
+              className={`cursor-pointer rounded-md border border-[var(--egise-border)] px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] hover:bg-[var(--egise-card-hover)] ${
+                currentView === "login" || currentView === "signup"
+                  ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] border-[var(--egise-primary)]/40 font-bold"
+                  : "text-[var(--egise-text)]"
+              }`}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-
-            <span>Analyze Regimen</span>
-          </button>
+              Sign In
+            </a>
+          )}
         </div>
 
-        {/* Mobile menu controls */}
-        <div className="flex items-center gap-1 xl:hidden">
+        {/* Mobile menu controls (< 1024px) */}
+        <div className="flex items-center gap-1 lg:hidden">
           {/* Mobile theme toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
+            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
             aria-label={
               theme === "light"
                 ? "Switch to dark mode"
@@ -241,11 +368,17 @@ export default function Navbar({
 
           {/* Mobile menu button */}
           <button
+            ref={menuButtonRef}
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
-            aria-label="Toggle navigation menu"
+            className="rounded-md p-2 text-[var(--egise-text-secondary)] transition-colors hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+            aria-label={
+              mobileMenuOpen
+                ? "Close navigation menu"
+                : "Open navigation menu"
+            }
             aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation-drawer"
           >
             {mobileMenuOpen ? (
               <svg
@@ -280,48 +413,132 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer and backdrop */}
       {mobileMenuOpen && (
-        <div className="border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 xl:hidden">
-          <div className="space-y-1">
-            {navItems.map((item) => {
-              const isActive = currentView === item.id;
-              const isClickable = item.enabled !== false;
+        <>
+          {/* Backdrop overlay */}
+          <div
+            className="fixed inset-0 top-[3.75rem] z-30 bg-black/40 backdrop-blur-xs lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
 
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => isClickable && handleSelect(item.id)}
-                  disabled={!isClickable}
-                  className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-semibold transition-colors ${
-                    isActive
-                      ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
-                      : isClickable
-                        ? "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
-                        : "cursor-not-allowed text-[var(--egise-text-muted)] opacity-60"
-                  }`}
-                >
-                  <span>{item.label}</span>
+          {/* Mobile drawer: cleanly scrollable without duplicate Analyzer CTA */}
+          <div
+            ref={drawerRef}
+            id="mobile-navigation-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="relative z-40 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 lg:hidden"
+          >
+            <div className="space-y-1">
+              {navItems.map((item) => {
+                const isActive = currentView === item.id;
+                const isClickable = item.enabled !== false;
+                const href = VIEW_ROUTES[item.id] || "/";
 
-                  {typeof item.badge === "number" && (
-                    <span className="rounded-full bg-[var(--egise-primary-soft)] px-2 py-0.5 text-xs font-bold text-[var(--egise-primary)]">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                if (!isClickable) {
+                  return (
+                    <div
+                      key={item.id}
+                      aria-disabled="true"
+                      className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-semibold text-[var(--egise-text-muted)] opacity-50 select-none cursor-not-allowed"
+                    >
+                      <span>{item.label}</span>
+                    </div>
+                  );
+                }
 
-            <button
-              type="button"
-              onClick={() => handleSelect("analyzer")}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--egise-primary)] px-4 py-2.5 text-sm font-semibold text-white dark:text-slate-950"
-            >
-              Analyze Regimen
-            </button>
+                return (
+                  <a
+                    key={item.id}
+                    href={href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleSelect(item.id);
+                    }}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] ${
+                      isActive
+                        ? "bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] font-bold"
+                        : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+
+                    {typeof item.badge === "number" && (
+                      <span className="rounded-full bg-[var(--egise-primary-soft)] px-2 py-0.5 text-xs font-bold text-[var(--egise-primary)]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </a>
+                );
+              })}
+
+              {/* Mobile Auth Actions */}
+              <div className="mt-4 border-t border-[var(--egise-border)] pt-4">
+                {isAuthenticated ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <a
+                      href={VIEW_ROUTES.dashboard}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSelect("dashboard");
+                      }}
+                      className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-md p-1"
+                    >
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary)] text-xs font-bold text-white">
+                        {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[var(--egise-text)]">
+                          {user?.name}
+                        </p>
+                        <p className="truncate text-xs text-[var(--egise-text-muted)]">
+                          {user?.email}
+                        </p>
+                      </div>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        logout();
+                        handleSelect("home");
+                      }}
+                      className="shrink-0 cursor-pointer rounded-md border border-[var(--egise-border)] px-2.5 py-1 text-xs font-semibold text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                    >
+                      Log Out
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={VIEW_ROUTES.login}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSelect("login");
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-center rounded-md border border-[var(--egise-border)] px-3 py-2 text-xs font-semibold text-[var(--egise-text)] transition-colors hover:bg-[var(--egise-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                    >
+                      Sign In
+                    </a>
+                    <a
+                      href={VIEW_ROUTES.signup}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSelect("signup");
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-center rounded-md bg-[var(--egise-primary-soft)] px-3 py-2 text-xs font-semibold text-[var(--egise-primary)] transition-colors hover:bg-[var(--egise-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                    >
+                      Create Account
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );

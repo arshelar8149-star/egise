@@ -7,6 +7,13 @@ const DAILYMED_BASE_URL =
 const RXNORM_REST_BASE_URL = "https://rxnav.nlm.nih.gov/REST";
 const MAX_LABELS_PER_INGREDIENT = 8;
 
+export const DEFAULT_DAILYMED_TIMEOUT_MS = 10_000;
+
+export function getDailyMedTimeoutMs(): number {
+  const envVal = Number(process.env.DAILYMED_TIMEOUT_MS);
+  return Number.isFinite(envVal) && envVal > 0 ? envVal : DEFAULT_DAILYMED_TIMEOUT_MS;
+}
+
 export type DailyMedLabel = {
   setId: string;
   title: string;
@@ -75,22 +82,39 @@ export async function findDailyMedLabelsByRxCui(
     return [];
   }
 
+  const timeoutMs = getDailyMedTimeoutMs();
+
   const labelsFor = async (cui: string): Promise<DailyMedLabel[]> => {
     const url = new URL(`${DAILYMED_BASE_URL}/spls.json`);
     url.searchParams.set("rxcui", cui);
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`DailyMed request failed: ${response.status} ${response.statusText}`);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      console.warn(`DailyMed spls.json request failed for cui ${cui}:`, error);
+      return [];
     }
-    const payload = (await response.json()) as DailyMedSearchResponse;
+    if (!response.ok) {
+      console.warn(`DailyMed spls.json returned status ${response.status} for cui ${cui}`);
+      return [];
+    }
+    let payload: DailyMedSearchResponse;
+    try {
+      payload = (await response.json()) as DailyMedSearchResponse;
+    } catch (error) {
+      console.warn(`DailyMed spls.json JSON parsing failed for cui ${cui}:`, error);
+      return [];
+    }
     return (payload.data ?? [])
-    .map((label) => ({
-      setId: label.setid ?? "",
-      title: label.title ?? "",
-      publishedDate: label.published_date,
-      effectiveTime: label.effective_time,
-    }))
-    .filter((label) => label.setId);
+      .map((label) => ({
+        setId: label.setid ?? "",
+        title: label.title ?? "",
+        publishedDate: label.published_date,
+        effectiveTime: label.effective_time,
+      }))
+      .filter((label) => Boolean(label.setId));
   };
 
   const directLabels = await labelsFor(normalizedCui);
@@ -103,14 +127,34 @@ export async function findDailyMedLabelsByRxCui(
   nameUrl.searchParams.set("name", ingredientName.trim());
   nameUrl.searchParams.set("search", "1");
   nameUrl.searchParams.set("tty", "IN");
-  const nameResponse = await fetch(nameUrl);
-  if (!nameResponse.ok) {
-    throw new Error(`RxNorm name lookup failed: ${nameResponse.status} ${nameResponse.statusText}`);
+  let nameResponse: Response;
+  try {
+    nameResponse = await fetch(nameUrl, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    console.warn(`RxNorm name lookup request failed for ${ingredientName}:`, error);
+    return [];
   }
-  const namePayload = (await nameResponse.json()) as RxNormNameSearchResponse;
+  if (!nameResponse.ok) {
+    console.warn(`RxNorm name lookup returned status ${nameResponse.status} for ${ingredientName}`);
+    return [];
+  }
+  let namePayload: RxNormNameSearchResponse;
+  try {
+    namePayload = (await nameResponse.json()) as RxNormNameSearchResponse;
+  } catch (error) {
+    console.warn(`RxNorm name lookup JSON parsing failed for ${ingredientName}:`, error);
+    return [];
+  }
   const currentCuis = [...new Set(namePayload.idGroup?.rxnormId ?? [])]
-    .filter((cui) => cui && cui !== normalizedCui);
-  const resolved = await Promise.all(currentCuis.map(labelsFor));
+    .filter((cui) => cui && cui !== normalizedCui)
+    .slice(0, 3); // Bounded fallback concepts to avoid fanout
+
+  const resolved: DailyMedLabel[][] = [];
+  for (const cui of currentCuis) {
+    resolved.push(await labelsFor(cui));
+  }
   return [...new Map(resolved.flat().map((label) => [label.setId, label])).values()];
 }
 
@@ -130,15 +174,27 @@ export async function fetchDailyMedLabelXml(
     normalizedSetId,
   )}.xml`;
 
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(
-      `DailyMed label request failed: ${response.status} ${response.statusText}`,
-    );
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(getDailyMedTimeoutMs()),
+    });
+  } catch (error) {
+    console.warn(`DailyMed XML fetch failed for setId ${normalizedSetId}:`, error);
+    return "";
   }
 
-  return response.text();
+  if (!response.ok) {
+    console.warn(`DailyMed XML returned status ${response.status} for setId ${normalizedSetId}`);
+    return "";
+  }
+
+  try {
+    return await response.text();
+  } catch (error) {
+    console.warn(`DailyMed XML text extraction failed for setId ${normalizedSetId}:`, error);
+    return "";
+  }
 }
 
 /**
@@ -180,45 +236,54 @@ export async function fetchAndCacheDailyMedEvidence(
     return;
   }
 
-  await Promise.all(labels.map(async (label) => {
-    const existingEvidence = await DailyMedEvidenceModel.findOne({
+  // Process labels sequentially (bounded to MAX_LABELS_PER_INGREDIENT)
+  // to avoid flooding DailyMed and prevent race conditions.
+  for (const label of labels) {
+    try {
+      const existingEvidence = await DailyMedEvidenceModel.findOne({
         ingredientRxNormCui: normalizedCui,
         setId: label.setId,
       }).select("publishedDate sections").lean();
 
-    if (
-      existingEvidence &&
-      existingEvidence.publishedDate === label.publishedDate &&
-      existingEvidence.sections?.length
-    ) {
-      return;
-    }
+      if (
+        existingEvidence &&
+        existingEvidence.publishedDate === label.publishedDate &&
+        existingEvidence.sections?.length
+      ) {
+        continue;
+      }
 
-    const xml = await fetchDailyMedLabelXml(label.setId);
-    const sections = extractDailyMedSections(xml);
+      const xml = await fetchDailyMedLabelXml(label.setId);
+      if (!xml) {
+        continue;
+      }
 
-    if (sections.length === 0) {
-      return;
-    }
+      const sections = extractDailyMedSections(xml);
+      if (sections.length === 0) {
+        continue;
+      }
 
-    await DailyMedEvidenceModel.updateOne(
-      { ingredientRxNormCui: normalizedCui, setId: label.setId },
-      {
-        $set: {
-          ingredientName: normalizedName,
-          labelTitle: label.title,
-          publishedDate: label.publishedDate,
-          sections,
-          source: {
-            sourceName: "DailyMed",
-            sourceUrl: `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${label.setId}`,
-            retrievedAt: new Date(),
+      await DailyMedEvidenceModel.updateOne(
+        { ingredientRxNormCui: normalizedCui, setId: label.setId },
+        {
+          $set: {
+            ingredientName: normalizedName,
+            labelTitle: label.title,
+            publishedDate: label.publishedDate,
+            sections,
+            source: {
+              sourceName: "DailyMed",
+              sourceUrl: `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${label.setId}`,
+              retrievedAt: new Date(),
+            },
           },
         },
-      },
-      { upsert: true },
-    );
-  }));
+        { upsert: true },
+      );
+    } catch (labelError) {
+      console.warn(`Failed caching DailyMed evidence for label ${label.setId}:`, labelError);
+    }
+  }
 }
 
 /**
@@ -230,12 +295,21 @@ export async function fetchAndCacheDailyMedEvidence(
 export function extractDailyMedSections(
   xml: string,
 ): DailyMedSection[] {
-  const parsed = xmlParser.parse(xml);
-  const sections: DailyMedSection[] = [];
+  if (!xml || typeof xml !== "string" || !xml.trim()) {
+    return [];
+  }
 
-  walkForSections(parsed, sections);
+  try {
+    const parsed = xmlParser.parse(xml);
+    const sections: DailyMedSection[] = [];
 
-  return sections;
+    walkForSections(parsed, sections);
+
+    return sections;
+  } catch (error) {
+    console.warn("DailyMed XML section parsing failed:", error);
+    return [];
+  }
 }
 
 /**

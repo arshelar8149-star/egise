@@ -1,0 +1,275 @@
+import { parseRxNormConcept } from "./rxNormParser";
+import { findPairResultForPair, generateUniquePairs } from "./utils";
+import type {
+  AnalysisResponse,
+  CreateHistoryPayload,
+  HistoryMedicationItem,
+  HistoryPairSeverity,
+  HistoryRecord,
+  HistorySeverity,
+  HistorySeverityCounts,
+  HistorySummaryPair,
+  Medication,
+} from "../types";
+
+/**
+ * Constructs a lightweight, privacy-conscious history record payload from
+ * an in-memory interaction analysis result.
+ *
+ * Excludes heavy DailyMed label sections, full evidence trees, and sensitive data.
+ */
+export function buildHistoryPayload(
+  selectedMedications: Medication[],
+  analysisData: AnalysisResponse,
+): CreateHistoryPayload {
+  // 1. Clean medication metadata (only preserve actual existing properties)
+  const medications: HistoryMedicationItem[] = selectedMedications.map((m) => {
+    const item: HistoryMedicationItem = {
+      rxNormCui: String(m.rxNormCui || "").trim(),
+      name: String(m.name || "").trim(),
+    };
+    if (m.genericName && m.genericName.trim()) {
+      item.genericName = m.genericName.trim();
+    }
+    if (m.dosageForm && m.dosageForm.trim()) {
+      item.dosageForm = m.dosageForm.trim();
+    }
+    return item;
+  });
+
+  // 2. Generate unique pairs evaluated
+  const pairs = generateUniquePairs(selectedMedications);
+  const pairCount = pairs.length;
+
+  let major = 0;
+  let moderate = 0;
+  let minor = 0;
+  let unknown = 0;
+  let none = 0;
+
+  const summaryPairs: HistorySummaryPair[] = [];
+
+  for (const pair of pairs) {
+    const pairResult = findPairResultForPair(
+      analysisData.pairResults ?? [],
+      pair.first,
+      pair.second,
+    );
+
+    const ddinterLevel = pairResult?.ddinterInteraction?.level;
+    const twosides = pairResult?.interaction;
+
+    let severity: HistorySeverity = "None";
+    let summarySeverity: HistoryPairSeverity = "None";
+
+    if (ddinterLevel === "Major") {
+      major++;
+      severity = "Major";
+      summarySeverity = "Major";
+    } else if (ddinterLevel === "Moderate") {
+      moderate++;
+      severity = "Moderate";
+      summarySeverity = "Moderate";
+    } else if (ddinterLevel === "Minor") {
+      minor++;
+      severity = "Minor";
+      summarySeverity = "Minor";
+    } else if (ddinterLevel === "Unknown") {
+      unknown++;
+      severity = "Unknown";
+      summarySeverity = "Unknown";
+    } else if (twosides) {
+      // Pharmacovigilance association signal without classified DDInter record
+      unknown++;
+      severity = "Unknown";
+      summarySeverity = "PV Signal";
+    } else {
+      none++;
+      severity = "None";
+      summarySeverity = "None";
+    }
+
+    // Extract compact mechanism snippet if one exists in clinical explanation
+    let mechanismSnippet: string | undefined = undefined;
+    const rawSnippet =
+      pairResult?.clinicalExplanation?.whatMayHappen ||
+      pairResult?.clinicalExplanation?.answers?.whyItHappens?.answer;
+
+    if (
+      typeof rawSnippet === "string" &&
+      rawSnippet.trim().length > 0 &&
+      rawSnippet.trim() !== "Not established in the available evidence."
+    ) {
+      const trimmed = rawSnippet.trim();
+      mechanismSnippet =
+        trimmed.length > 250 ? `${trimmed.slice(0, 247)}...` : trimmed;
+    } else if (twosides && !ddinterLevel) {
+      mechanismSnippet = `Post-marketing adverse event reporting signal (TWOSIDES: ${twosides.eventCount} events, PRR ${twosides.maxPrr.toFixed(1)}). Statistical association; does not establish causation or clinical interaction.`;
+    }
+
+    const summaryItem: HistorySummaryPair = {
+      drugA: pair.first.name,
+      drugB: pair.second.name,
+      severity: summarySeverity,
+    };
+
+    if (mechanismSnippet) {
+      summaryItem.mechanismSnippet = mechanismSnippet;
+    }
+
+    summaryPairs.push(summaryItem);
+  }
+
+  // 3. Determine highest severity
+  let highestSeverity: HistorySeverity = "None";
+  if (major > 0) {
+    highestSeverity = "Major";
+  } else if (moderate > 0) {
+    highestSeverity = "Moderate";
+  } else if (minor > 0) {
+    highestSeverity = "Minor";
+  } else if (unknown > 0) {
+    highestSeverity = "Unknown";
+  } else {
+    highestSeverity = "None";
+  }
+
+  const severityCounts: HistorySeverityCounts = {
+    major,
+    moderate,
+    minor,
+    unknown,
+    none,
+  };
+
+  return {
+    medications,
+    pairCount,
+    highestSeverity,
+    severityCounts,
+    summaryPairs,
+  };
+}
+
+/**
+ * Maps a saved history medication item into the complete Medication structure
+ * expected by the active Polypharmacy Analyzer Tray and interaction checking workflow.
+ */
+export function mapHistoryMedicationToMedication(
+  item: HistoryMedicationItem,
+): Medication {
+  const parsed = parseRxNormConcept(item.name);
+
+  return {
+    name: item.name,
+    genericName: item.genericName,
+    classification: "RxNorm Clinical Drug",
+    rxNormCui: item.rxNormCui,
+    dosageForm: item.dosageForm || parsed.dosageForm,
+    dosageFormCategory: parsed.dosageFormCategory,
+    route: parsed.route,
+    strength: parsed.strength,
+  };
+}
+
+/**
+ * Determines a clinical display severity for interaction history card headers.
+ *
+ * Derives "PV Signal" when a record contains pharmacovigilance safety signals
+ * and contains zero Major, Moderate, or Minor classified interactions.
+ * Preserves the confirmed clinical severity (Major/Moderate/Minor) when classified
+ * interactions exist.
+ *
+ * Does NOT modify persisted database records or the backend schema.
+ */
+export function getHistoryRecordDisplaySeverity(
+  record: Pick<HistoryRecord, "highestSeverity"> & {
+    severityCounts?: Partial<HistorySeverityCounts>;
+    summaryPairs?: Array<{ severity?: string }>;
+  },
+): HistoryPairSeverity {
+  const highest = record.highestSeverity;
+
+  // 1. If confirmed classified interactions exist, preserve the clinical severity
+  if (highest === "Major" || highest === "Moderate" || highest === "Minor") {
+    return highest;
+  }
+
+  const hasClassifiedCounts =
+    (record.severityCounts?.major ?? 0) > 0 ||
+    (record.severityCounts?.moderate ?? 0) > 0 ||
+    (record.severityCounts?.minor ?? 0) > 0;
+
+  if (hasClassifiedCounts) {
+    if ((record.severityCounts?.major ?? 0) > 0) return "Major";
+    if ((record.severityCounts?.moderate ?? 0) > 0) return "Moderate";
+    if ((record.severityCounts?.minor ?? 0) > 0) return "Minor";
+  }
+
+  // 2. Derive "PV Signal" when PV safety signals exist without classified interactions
+  const hasPvSignal =
+    Array.isArray(record.summaryPairs) &&
+    record.summaryPairs.some((p) => p.severity === "PV Signal");
+
+  if (hasPvSignal) {
+    return "PV Signal";
+  }
+
+  // 3. True unclassified/unknown
+  if (highest === "Unknown") {
+    return "Unknown";
+  }
+
+  return "None";
+}
+
+export type HistorySeverityBreakdown = {
+  classifiedCount: number;
+  pvCount: number;
+  unclassifiedCount: number;
+  hasDistinctPvCounts: boolean;
+};
+
+/**
+ * Accurately analyzes aggregate severity counts for interaction history cards.
+ *
+ * When summaryPairs is available, precisely partitions PV signals from true unclassified pairs.
+ * When summaryPairs is absent (legacy records), honestly flags that distinct counts are unavailable.
+ */
+export function getHistorySeverityBreakdown(
+  record: {
+    severityCounts?: Partial<HistorySeverityCounts>;
+    summaryPairs?: Array<{ severity?: string }>;
+  },
+): HistorySeverityBreakdown {
+  const major = record.severityCounts?.major ?? 0;
+  const moderate = record.severityCounts?.moderate ?? 0;
+  const minor = record.severityCounts?.minor ?? 0;
+  const totalUnknown = record.severityCounts?.unknown ?? 0;
+  const classifiedCount = major + moderate + minor;
+
+  if (Array.isArray(record.summaryPairs) && record.summaryPairs.length > 0) {
+    let pvCount = 0;
+    let unclassifiedCount = 0;
+    for (const pair of record.summaryPairs) {
+      if (pair.severity === "PV Signal") {
+        pvCount++;
+      } else if (pair.severity === "Unknown") {
+        unclassifiedCount++;
+      }
+    }
+    return {
+      classifiedCount,
+      pvCount,
+      unclassifiedCount,
+      hasDistinctPvCounts: true,
+    };
+  }
+
+  return {
+    classifiedCount,
+    pvCount: 0,
+    unclassifiedCount: totalUnknown,
+    hasDistinctPvCounts: false,
+  };
+}

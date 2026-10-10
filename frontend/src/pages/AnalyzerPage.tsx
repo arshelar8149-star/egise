@@ -14,6 +14,7 @@ type AnalyzerPageProps = {
   error: string | null;
   hasAnalyzed: boolean;
   onViewResults: () => void;
+  regimenNotice?: string | null;
 };
 
 export default function AnalyzerPage({
@@ -26,6 +27,7 @@ export default function AnalyzerPage({
   error,
   hasAnalyzed,
   onViewResults,
+  regimenNotice,
 }: AnalyzerPageProps) {
   const count = selectedMedications.length;
   const pairCount = (count * (count - 1)) / 2;
@@ -98,6 +100,42 @@ export default function AnalyzerPage({
               onClearAll={onClearAll}
             />
           </div>
+
+          {/* =====================================================
+              REGIMEN MODIFIED NOTICE BANNER
+          ====================================================== */}
+          {regimenNotice && !error && (
+            <div
+              role="status"
+              className="rounded-2xl border border-sky-200 bg-sky-50/90 p-4 text-xs text-sky-900 shadow-sm dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200"
+            >
+              <div className="flex items-start gap-2.5">
+                <svg
+                  className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z"
+                  />
+                </svg>
+
+                <div>
+                  <p className="font-bold text-sky-950 dark:text-sky-200">
+                    Regimen Modified
+                  </p>
+
+                  <p className="mt-1 text-sky-800 dark:text-sky-300">
+                    {regimenNotice}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* =====================================================
               ERROR BANNER

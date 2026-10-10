@@ -45,6 +45,22 @@ const drugSchema = new Schema(
       type: [sourceMetadataSchema],
       default: [],
     },
+    classifications: {
+      type: [
+        new Schema(
+          {
+            className: { type: String, required: true, trim: true },
+            system: { type: String, required: true, trim: true },
+            code: { type: String, trim: true },
+            sourceUrl: { type: String, trim: true },
+          },
+          { _id: false },
+        ),
+      ],
+    },
+    classification: {
+      type: Schema.Types.Mixed,
+    },
     isActive: { type: Boolean },
   },
   { timestamps: true },

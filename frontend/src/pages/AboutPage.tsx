@@ -58,7 +58,7 @@ export default function AboutPage() {
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
             AEGIS provides an institutional framework to systematically
-            evaluate all $n(n-1)/2$ combinations in a regimen, correlating
+            evaluate all pairwise combinations (n(n − 1)/2) in a regimen, correlating
             curated peer-reviewed literature classifications with empirical
             post-marketing registry signals.
           </p>
@@ -183,13 +183,13 @@ function PipelineStep({
 }) {
   return (
     <div className="egise-card space-y-1.5 rounded-xl border p-4 text-center">
-      <span className="mx-auto flex h-6 w-6 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-[11px] font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-border)]">
+      <span className="mx-auto flex h-6 w-6 items-center justify-center rounded-full bg-[var(--egise-primary-soft)] text-xs font-bold text-[var(--egise-primary)] ring-1 ring-[var(--egise-border)]">
         {number}
       </span>
 
       <p className="font-bold text-[var(--egise-text)]">{title}</p>
 
-      <p className="text-[11px] leading-relaxed text-[var(--egise-text-muted)]">
+      <p className="text-xs leading-relaxed text-[var(--egise-text-muted)]">
         {description}
       </p>
     </div>

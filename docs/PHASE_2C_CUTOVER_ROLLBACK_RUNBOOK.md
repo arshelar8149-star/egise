@@ -19,7 +19,7 @@ This runbook defines the authoritative, step-by-step operational procedure for t
 
 | Capability / Operational Phase | Current Status | Description & Limitations |
 | :--- | :--- | :--- |
-| **Synthetic Fixture Restore Rehearsal (Harness)** | **VERIFIED (PASS)** | Verified via isolated automated test suite ([testBackupRestoreHardening.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/testBackupRestoreHardening.ts)). Validated streaming NDJSON decompression, SHA-256 validation, index metadata parsing, and mock collection restore using synthetic test fixtures. Zero live Atlas data was used. |
+| **Synthetic Fixture Restore Rehearsal (Harness)** | **VERIFIED (PASS)** | Verified via isolated automated test suite ([testBackupRestoreHardening.ts](../backend/src/scripts/testBackupRestoreHardening.ts)). Validated streaming NDJSON decompression, SHA-256 validation, index metadata parsing, and mock collection restore using synthetic test fixtures. Zero live Atlas data was used. |
 | **Synthetic Restore into MongoDB Container** | **VERIFIED (PASS)** | Successfully executed into isolated Docker container `aegis-mongo-test` (database `drug_interaction_restore_test` on `localhost:27017`). Restored 1 document per collection with 100% index recreation and verified via mongosh queries. |
 | **Live Production Pre-Cutover Backup** | **PENDING / NOT RUN (BLOCKER)** | Script `backupMigrationCollections.ts --execute --confirm-backup --export-cold-storage` has **NOT** been run against live MongoDB Atlas. In-cluster backup collections (`*_backup_<TS>`) and live production cold-storage archives do **NOT** exist yet. |
 | **Real Production-Data Restore Rehearsal** | **PENDING / NOT RUN (BLOCKER)** | End-to-end restore of actual production archives into a physical isolated sandbox (e.g. local Docker MongoDB instance) has **NOT** been executed because live production backup is pending. |
@@ -85,7 +85,7 @@ Do **NOT** proceed with cutover unless every item on this checklist is strictly 
 - [ ] **10. Zero Collision Pre-Check:** Confirmed that no `*_prev_prod`, `*_backup_<TS>`, or intermediate collision names exist in `db.listCollections()`.
 
 ### Phase D: Pre-Cutover Backup & Integrity Verification
-- [ ] **11. Pre-Cutover Backup Executed:** [backupMigrationCollections.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/backupMigrationCollections.ts) executed with:
+- [ ] **11. Pre-Cutover Backup Executed:** [backupMigrationCollections.ts](../backend/src/scripts/backupMigrationCollections.ts) executed with:
   ```bash
   cd backend
   npx tsx src/scripts/backupMigrationCollections.ts --execute --confirm-backup --export-cold-storage
@@ -109,7 +109,7 @@ Do **NOT** proceed with cutover unless every item on this checklist is strictly 
 
 ### Phase E: Sandbox Restore Rehearsal Verification
 - [x] **14. Isolated Test Sandbox Provisioned:** Local isolated MongoDB test instance (`aegis-mongo-test` container running `mongo:8` on `localhost:27017`) started and verified active.
-- [x] **15a. Synthetic Sandbox Restore Rehearsal Executed & Verified:** [restoreMigrationCollections.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/restoreMigrationCollections.ts) executed against `drug_interaction_restore_test` on `localhost:27017`:
+- [x] **15a. Synthetic Sandbox Restore Rehearsal Executed & Verified:** [restoreMigrationCollections.ts](../backend/src/scripts/restoreMigrationCollections.ts) executed against `drug_interaction_restore_test` on `localhost:27017`:
   - Confirmed 100% document count recovery on synthetic fixtures (1 document per collection).
   - Confirmed deep index reconstruction (`unique`, `sparse`, `partialFilterExpression`) and query verification via mongosh.
 - [ ] **15b. Real-Data Restore Rehearsal (BLOCKER):** End-to-end restore of actual production archives into the test sandbox:
@@ -117,9 +117,9 @@ Do **NOT** proceed with cutover unless every item on this checklist is strictly 
   - Confirmed 100% document count recovery on real dataset (12,059 drugs, 5,839 ingredients, 24,137 relations, 164 dailymed).
 
 ### Phase F: Code & Staging Verification
-- [ ] **16. Dual-Lookup Backward Compatibility Active:** `backend/src/routes/drugRoutes.ts` queries `{ $or: [{ rxNormCui: id }, { rxAui: id }] }` and passes [testDrugLookupCompatibility.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/testDrugLookupCompatibility.ts).
-- [ ] **17. Staging Dataset Verification:** [verifyStagingMigration.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/verifyStagingMigration.ts) passes with **10/10 automated checks**.
-- [ ] **18. Bidirectional TWOSIDES Logic Verified:** [testTwosidesBidirectional.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/testTwosidesBidirectional.ts) passes with **3/3 test suites** confirming forward/reverse lookups and absent-pair preservation.
+- [ ] **16. Dual-Lookup Backward Compatibility Active:** `backend/src/routes/drugRoutes.ts` queries `{ $or: [{ rxNormCui: id }, { rxAui: id }] }` and passes [testDrugLookupCompatibility.ts](../backend/src/scripts/testDrugLookupCompatibility.ts).
+- [ ] **17. Staging Dataset Verification:** [verifyStagingMigration.ts](../backend/src/scripts/verifyStagingMigration.ts) passes with **10/10 automated checks**.
+- [ ] **18. Bidirectional TWOSIDES Logic Verified:** [testTwosidesBidirectional.ts](../backend/src/scripts/testTwosidesBidirectional.ts) passes with **3/3 test suites** confirming forward/reverse lookups and absent-pair preservation.
 
 ---
 
@@ -203,14 +203,14 @@ Query MongoDB Atlas and verify exact document counts and indexes:
 - `dailymedevidence`: 164 documents. Indexes: `ingredientRxNormCui_1_setId_1` (unique).
 
 ### 2. Dual-Lookup Backward Compatibility
-Run [testDrugLookupCompatibility.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/testDrugLookupCompatibility.ts):
+Run [testDrugLookupCompatibility.ts](../backend/src/scripts/testDrugLookupCompatibility.ts):
 - Lookup via canonical RxNorm CUI `198211`: returns HTTP 200 with `displayName: "Simvastatin 40 MG Oral Tablet"`.
 - Lookup via legacy RxAUI `12323821`: returns HTTP 200 with identical payload.
 - Lookup via non-existent ID `UNKNOWN_99999`: returns HTTP 404.
 - Whitespace input: returns HTTP 400.
 
 ### 3. Bidirectional TWOSIDES & Absent-Pair Preservation
-Run [testTwosidesBidirectional.ts](file:///c:/Users/arshe/drug-interaction-platform/backend/src/scripts/testTwosidesBidirectional.ts):
+Run [testTwosidesBidirectional.ts](../backend/src/scripts/testTwosidesBidirectional.ts):
 - **Simvastatin (`36567`) + Amiodarone (`703`):** Resolves in forward and reverse orientations with exactly **1,868 adverse events**.
 - **Simvastatin (`36567`) + Verapamil (`11170`):** Resolves in forward and reverse orientations with exactly **1,556 adverse events**.
 - **Simvastatin (`36567`) + Gemfibrozil (`4719`):** Resolves in forward and reverse orientations with exactly **1,301 adverse events**.

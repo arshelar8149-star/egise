@@ -1,4 +1,5 @@
 import DisclaimerBanner from "../components/layout/DisclaimerBanner";
+import { VIEW_ROUTES } from "../lib/navigation";
 import type { ActiveView } from "../types";
 
 type HomePageProps = {
@@ -16,8 +17,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         className="
           relative
           left-1/2
+          -mt-8
           min-h-[640px]
           w-screen
+          max-w-[100cqw]
           -translate-x-1/2
           overflow-hidden
         "
@@ -69,9 +72,12 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
               {/* Actions */}
               <div className="mt-8 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate("analyzer")}
+                <a
+                  href={VIEW_ROUTES.analyzer}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("analyzer");
+                  }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[var(--egise-primary)] px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-teal-900/10 transition hover:-translate-y-0.5 hover:opacity-90 active:translate-y-0"
                 >
                   <svg
@@ -89,11 +95,14 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                   </svg>
 
                   Check Drug Interactions
-                </button>
+                </a>
 
-                <button
-                  type="button"
-                  onClick={() => onNavigate("evidence")}
+                <a
+                  href={VIEW_ROUTES.evidence}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("evidence");
+                  }}
                   className="inline-flex items-center gap-2 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)]/90 px-5 py-3.5 text-sm font-semibold text-[var(--egise-text)] shadow-sm backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
                 >
                   Explore Evidence Center
@@ -111,7 +120,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                       d="M14 5l7 7m0 0l-7 7m7-7H3"
                     />
                   </svg>
-                </button>
+                </a>
               </div>
 
               {/* Evidence sources */}
@@ -280,12 +289,12 @@ type EvidenceTagProps = {
 
 function EvidenceTag({ label, description }: EvidenceTagProps) {
   return (
-    <div className="group rounded-xl border border-white/70 bg-white/75 px-3.5 py-2 shadow-sm backdrop-blur-md transition hover:bg-white dark:border-slate-700/70 dark:bg-slate-900/70 dark:hover:bg-slate-900">
+    <div className="rounded-xl border border-white/70 bg-white/75 px-3.5 py-2 shadow-sm backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/70">
       <p className="text-xs font-bold text-[var(--egise-text)]">
         {label}
       </p>
 
-      <p className="mt-0.5 text-[10px] text-[var(--egise-text-muted)]">
+      <p className="mt-0.5 text-xs text-[var(--egise-text-muted)]">
         {description}
       </p>
     </div>
@@ -316,7 +325,7 @@ function SourceCard({
   };
 
   return (
-    <article className="group rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
       <div className="flex items-start gap-4">
         <div
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accentClasses[accent]}`}
@@ -355,20 +364,6 @@ function SourceCard({
             {description}
           </p>
         </div>
-
-        <svg
-          className="ml-auto mt-1 h-4 w-4 shrink-0 text-[var(--egise-text-muted)] transition group-hover:translate-x-0.5 group-hover:text-[var(--egise-primary)]"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.8}
-            d="M9 5l7 7-7 7"
-          />
-        </svg>
       </div>
     </article>
   );
@@ -390,7 +385,7 @@ function FeatureCard({
   icon,
 }: FeatureCardProps) {
   return (
-    <article className="group rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
       <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--egise-background)] text-[var(--egise-primary)] ring-1 ring-[var(--egise-border)]">
         {icon}
       </div>
