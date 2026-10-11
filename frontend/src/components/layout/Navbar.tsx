@@ -20,7 +20,7 @@ export default function Navbar({
   theme,
   onToggleTheme,
 }: NavbarProps) {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { isAuthenticated, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -88,13 +88,6 @@ export default function Navbar({
     badge?: number;
     enabled?: boolean;
   }[] = [
-    ...(isAuthenticated
-      ? [
-          { id: "dashboard" as const, label: "Dashboard", shortLabel: "Dashboard" },
-          { id: "profile" as const, label: "Profile", shortLabel: "Profile" },
-          { id: "history" as const, label: "History", shortLabel: "History" },
-        ]
-      : []),
     { id: "home", label: "Home", shortLabel: "Home" },
     {
       id: "analyzer",
@@ -113,7 +106,10 @@ export default function Navbar({
     },
     { id: "drug-info", label: "Drug Information", shortLabel: "Drug Info" },
     { id: "evidence", label: "Evidence Center", shortLabel: "Evidence" },
+    { id: "dashboard", label: "Dashboard", shortLabel: "Dashboard" },
+    { id: "history", label: "History", shortLabel: "History" },
     { id: "reports", label: "Reports", shortLabel: "Reports", enabled: hasResults },
+    { id: "profile", label: "Profile", shortLabel: "Profile" },
     { id: "about", label: "About", shortLabel: "About" },
     { id: "help", label: "Help", shortLabel: "Help" },
   ];
@@ -270,27 +266,26 @@ export default function Navbar({
 
           {/* Authentication actions */}
           {isAuthenticated ? (
-            <div className="flex items-center gap-1.5">
+            <>
+              {/* Circular user avatar displaying only the letter S */}
               <a
                 href={VIEW_ROUTES.dashboard}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelect("dashboard");
                 }}
-                className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] hover:bg-[var(--egise-card-hover)] ${
+                className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--egise-primary)] text-xs font-bold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] ${
                   currentView === "dashboard"
-                    ? "border-[var(--egise-primary)]/40 bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
-                    : "border-[var(--egise-border)] bg-[var(--egise-card)] text-[var(--egise-text)]"
+                    ? "ring-2 ring-[var(--egise-primary)] ring-offset-2 ring-offset-[var(--egise-card)]"
+                    : ""
                 }`}
-                title="Go to Clinical Dashboard"
+                aria-label="Account"
+                title="Account"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--egise-primary)] text-[10px] font-bold text-white">
-                  {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
-                </span>
-                <span className="max-w-[95px] truncate xl:max-w-[120px]">
-                  {user?.name}
-                </span>
+                S
               </a>
+
+              {/* Log Out button */}
               <button
                 type="button"
                 onClick={() => {
@@ -302,7 +297,7 @@ export default function Navbar({
               >
                 Log Out
               </button>
-            </div>
+            </>
           ) : (
             <a
               href={VIEW_ROUTES.login}
@@ -527,7 +522,7 @@ export default function Navbar({
                 </button>
               </div>
 
-              {/* Mobile Auth Actions (item 10 logged out; items 13-14 logged in) */}
+              {/* Mobile Auth Actions */}
               <div className="mt-2 border-t border-[var(--egise-border)] pt-3">
                 {isAuthenticated ? (
                   <div className="flex items-center justify-between gap-3">
@@ -538,18 +533,12 @@ export default function Navbar({
                         handleSelect("dashboard");
                       }}
                       className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-md p-1"
+                      aria-label="Account"
+                      title="Account"
                     >
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary)] text-xs font-bold text-white">
-                        {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
+                        S
                       </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[var(--egise-text)]">
-                          {user?.name}
-                        </p>
-                        <p className="truncate text-xs text-[var(--egise-text-muted)]">
-                          {user?.email}
-                        </p>
-                      </div>
                     </a>
                     <button
                       type="button"
