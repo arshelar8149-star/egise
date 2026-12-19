@@ -1,3 +1,7 @@
+import {
+  getBrandDisplayState,
+  getCleanGenericProductName,
+} from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
 
 type PairCardProps = {
@@ -103,39 +107,75 @@ export default function PairCard({
       ========================================================= */}
       <div className="px-5 pt-4">
         <div className="space-y-3">
-          <div className="flex items-start gap-3">
-            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-primary)]" />
+          {(() => {
+            const firstBrand = getBrandDisplayState(pair.first);
+            const firstGeneric = getCleanGenericProductName(pair.first.name);
+            return (
+              <div className="flex items-start gap-3">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-primary)]" />
 
-            <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
-                {pair.first.name}
-              </p>
+                <div className="min-w-0">
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                    {firstBrand.isIdentified ? (
+                      <span className="inline-flex items-center rounded bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)]">
+                        Brand: {firstBrand.label}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded border border-[var(--egise-border)] bg-[var(--egise-background)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--egise-text-muted)]">
+                        {firstBrand.label}
+                      </span>
+                    )}
+                  </div>
 
-              {pair.first.genericName && (
-                <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
-                  {pair.first.genericName}
-                </p>
-              )}
-            </div>
-          </div>
+                  <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
+                    {firstGeneric}
+                  </p>
+
+                  {pair.first.genericName && (
+                    <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
+                      {pair.first.genericName}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="ml-1 border-l border-dashed border-[var(--egise-border-strong)] py-0.5" />
 
-          <div className="flex items-start gap-3">
-            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-secondary)]" />
+          {(() => {
+            const secondBrand = getBrandDisplayState(pair.second);
+            const secondGeneric = getCleanGenericProductName(pair.second.name);
+            return (
+              <div className="flex items-start gap-3">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--egise-secondary)]" />
 
-            <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
-                {pair.second.name}
-              </p>
+                <div className="min-w-0">
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                    {secondBrand.isIdentified ? (
+                      <span className="inline-flex items-center rounded bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)]">
+                        Brand: {secondBrand.label}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded border border-[var(--egise-border)] bg-[var(--egise-background)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--egise-text-muted)]">
+                        {secondBrand.label}
+                      </span>
+                    )}
+                  </div>
 
-              {pair.second.genericName && (
-                <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
-                  {pair.second.genericName}
-                </p>
-              )}
-            </div>
-          </div>
+                  <p className="text-sm font-semibold leading-5 text-[var(--egise-text)] break-words">
+                    {secondGeneric}
+                  </p>
+
+                  {pair.second.genericName && (
+                    <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
+                      {pair.second.genericName}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

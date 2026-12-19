@@ -1,4 +1,9 @@
-import { findPairResultForPair } from "../../lib/utils";
+import {
+  findPairResultForPair,
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
 import SeverityBadge from "../common/SeverityBadge";
 
@@ -88,75 +93,96 @@ export default function InteractionMatrix({
                 Medication
               </th>
 
-              {medications.map((colMed) => (
-                <th
-                  key={colMed.rxNormCui}
-                  className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
-                >
-                  <div
-                    className="mx-auto max-w-44 truncate"
-                    title={colMed.name}
-                  >
-                    {colMed.name}
-                  </div>
+              {medications.map((colMed) => {
+                const colKey = getMedicationSelectionKey(colMed);
+                const colBrand = getBrandDisplayState(colMed);
+                const colGeneric = getCleanGenericProductName(colMed.name);
+                const colTitle = colBrand.isIdentified
+                  ? `${colBrand.label} — ${colGeneric}`
+                  : colGeneric;
 
-                  <span className="mt-0.5 block font-mono text-xs text-[var(--egise-text-muted)]">
-                    CUI {colMed.rxNormCui}
-                  </span>
-                </th>
-              ))}
+                return (
+                  <th
+                    key={colKey}
+                    className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
+                  >
+                    {colBrand.isIdentified && (
+                      <div className="mb-0.5 truncate text-[10px] font-bold text-[var(--egise-primary)]">
+                        {colBrand.label}
+                      </div>
+                    )}
+                    <div className="mx-auto max-w-44 truncate" title={colTitle}>
+                      {colGeneric}
+                    </div>
+
+                    <span className="mt-0.5 block font-mono text-xs text-[var(--egise-text-muted)]">
+                      CUI {colMed.rxNormCui}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
 
           <tbody>
-            {medications.map((rowMed) => (
-              <tr
-                key={rowMed.rxNormCui}
-                className="border-b border-[var(--egise-border)] transition-colors hover:bg-[var(--egise-card-hover)]"
-              >
-                {/* Row Header */}
-                <th className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]">
-                  <div
-                    className="max-w-48 truncate"
-                    title={rowMed.name}
-                  >
-                    {rowMed.name}
-                  </div>
+            {medications.map((rowMed) => {
+              const rowKey = getMedicationSelectionKey(rowMed);
+              const rowBrand = getBrandDisplayState(rowMed);
+              const rowGeneric = getCleanGenericProductName(rowMed.name);
+              const rowTitle = rowBrand.isIdentified
+                ? `${rowBrand.label} — ${rowGeneric}`
+                : rowGeneric;
 
-                  <span className="block font-mono text-xs text-[var(--egise-text-muted)]">
-                    CUI {rowMed.rxNormCui}
-                  </span>
-                </th>
+              return (
+                <tr
+                  key={rowKey}
+                  className="border-b border-[var(--egise-border)] transition-colors hover:bg-[var(--egise-card-hover)]"
+                >
+                  {/* Row Header */}
+                  <th className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]">
+                    {rowBrand.isIdentified && (
+                      <div className="mb-0.5 truncate text-[10px] font-bold text-[var(--egise-primary)]">
+                        {rowBrand.label}
+                      </div>
+                    )}
+                    <div className="max-w-48 truncate" title={rowTitle}>
+                      {rowGeneric}
+                    </div>
 
-                {/* Matrix Cells */}
-                {medications.map((colMed) => {
-                  const isDiagonal =
-                    rowMed.rxNormCui === colMed.rxNormCui;
+                    <span className="block font-mono text-xs text-[var(--egise-text-muted)]">
+                      CUI {rowMed.rxNormCui}
+                    </span>
+                  </th>
 
-                  if (isDiagonal) {
+                  {/* Matrix Cells */}
+                  {medications.map((colMed) => {
+                    const colKey = getMedicationSelectionKey(colMed);
+                    const isDiagonal = rowKey === colKey;
+
+                    if (isDiagonal) {
+                      return (
+                        <td
+                          key={colKey}
+                          className="select-none bg-[var(--egise-background)] p-3 text-center text-[var(--egise-text-muted)]"
+                        >
+                          —
+                        </td>
+                      );
+                    }
+
+                    const pairResult = findPairResultForPair(
+                      pairResults,
+                      rowMed,
+                      colMed,
+                    );
+
+                    const ddinter = pairResult?.ddinterInteraction;
+                    const twosides = pairResult?.interaction;
+
                     return (
                       <td
-                        key={colMed.rxNormCui}
-                        className="select-none bg-[var(--egise-background)] p-3 text-center text-[var(--egise-text-muted)]"
-                      >
-                        —
-                      </td>
-                    );
-                  }
-
-                  const pairResult = findPairResultForPair(
-                    pairResults,
-                    rowMed,
-                    colMed,
-                  );
-
-                  const ddinter = pairResult?.ddinterInteraction;
-                  const twosides = pairResult?.interaction;
-
-                  return (
-                    <td
-                      key={colMed.rxNormCui}
-                      onClick={() => {
+                        key={colKey}
+                        onClick={() => {
                         if (pairResult) {
                           onSelectPair(
                             pairResult,
@@ -186,7 +212,8 @@ export default function InteractionMatrix({
                   );
                 })}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

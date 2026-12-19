@@ -100,7 +100,7 @@ async function seedClinicalExplanation(): Promise<void> {
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
     },
   );
 

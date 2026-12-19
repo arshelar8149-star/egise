@@ -1,18 +1,186 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import mongoose from "mongoose";
 import { connectToDatabase } from "../database.js";
+import { loadAuiToCuiDictionaries } from "../services/rxNormResolutionService.js";
+import {
+  RXNORM_SOURCE_VERSION,
+  parseRxNormConsoFile,
+  resolveRxNormRrfDir,
+} from "../services/rxNormRrfBrandService.js";
+import {
+  STAGING_INDEX_SPECS,
+  type StagingCollectionName,
+  type StagingIndexSpec,
+} from "./stageRxNormMigration.js";
 
-export async function verifyStagingMigration(): Promise<void> {
-  await connectToDatabase();
-  const db = mongoose.connection.db;
-  if (!db) {
-    throw new Error("MongoDB connection handle not available.");
+export type StagingVerificationPhase =
+  | "stage3_baseline_parity"
+  | "dec2026_enrichment";
+
+export type IndexDescriptor = {
+  name?: string;
+  key?: Record<string, unknown>;
+  unique?: boolean;
+  sparse?: boolean;
+  weights?: Record<string, unknown>;
+};
+
+export type VerifyCollectionLike = {
+  countDocuments: (filter?: Record<string, unknown>) => Promise<number>;
+  find: (
+    filter?: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ) => {
+    project?: (proj: Record<string, unknown>) => { toArray: () => Promise<Array<Record<string, unknown>>> };
+    toArray: () => Promise<Array<Record<string, unknown>>>;
+  };
+  findOne: (filter: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  distinct: (field: string) => Promise<unknown[]>;
+  aggregate: (pipeline: Array<Record<string, unknown>>) => {
+    toArray: () => Promise<Array<Record<string, unknown>>>;
+  };
+  indexes: () => Promise<IndexDescriptor[]>;
+};
+
+export type VerifyStagingDbLike = {
+  collection: (name: string) => VerifyCollectionLike;
+};
+
+export type VerifyStagingOptions = {
+  dbOverride?: VerifyStagingDbLike;
+  phase?: StagingVerificationPhase;
+  auiToCuiOverride?: Map<string, string>;
+  activeDecCuisOverride?: {
+    activeScds: Set<string>;
+    activeIns: Set<string>;
+  };
+};
+
+function keysMatchInOrder(
+  actualKey: Record<string, unknown> | undefined,
+  expectedKey: Record<string, 1 | "text">,
+): boolean {
+  if (!actualKey) return false;
+  const actualEntries = Object.entries(actualKey);
+  const expectedEntries = Object.entries(expectedKey);
+  if (actualEntries.length !== expectedEntries.length) {
+    return false;
+  }
+  return expectedEntries.every(
+    ([k, v], idx) => actualEntries[idx]?.[0] === k && actualEntries[idx]?.[1] === v,
+  );
+}
+
+/**
+ * Validates that a collection's actual MongoDB indexes include every required
+ * schema index with matching unique and sparse constraints. Throws on mismatch.
+ */
+export function assertCollectionIndexesMatch(
+  collectionName: StagingCollectionName,
+  actualIndexes: IndexDescriptor[],
+  specs: StagingIndexSpec[] = STAGING_INDEX_SPECS[collectionName],
+): void {
+  for (const spec of specs) {
+    let matched: IndexDescriptor | undefined;
+
+    if (spec.textFields && spec.textFields.length > 0) {
+      matched = actualIndexes.find(
+        (idx) =>
+          idx.key?._fts === "text" &&
+          spec.textFields!.every((field) => field in (idx.weights ?? {})),
+      );
+    } else {
+      matched = actualIndexes.find((idx) => keysMatchInOrder(idx.key, spec.key));
+    }
+
+    assert.ok(
+      matched,
+      `Missing required index "${spec.name}" (${JSON.stringify(spec.key)}) on ${collectionName}.`,
+    );
+
+    const expectedUnique = Boolean(spec.options?.unique);
+    const actualUnique = Boolean(matched.unique);
+    assert.equal(
+      actualUnique,
+      expectedUnique,
+      `Index "${spec.name}" on ${collectionName} unique constraint mismatch: expected unique=${expectedUnique}, got unique=${actualUnique}.`,
+    );
+
+    const expectedSparse = Boolean(spec.options?.sparse);
+    const actualSparse = Boolean(matched.sparse);
+    assert.equal(
+      actualSparse,
+      expectedSparse,
+      `Index "${spec.name}" on ${collectionName} sparse option mismatch: expected sparse=${expectedSparse}, got sparse=${actualSparse}.`,
+    );
+  }
+}
+
+export function detectVerificationPhase(params: {
+  requestedPhase?: StagingVerificationPhase;
+  prodCounts: { drugs: number; ingredients: number; mappings: number };
+  stagingCounts: { drugs: number; ingredients: number; mappings: number };
+  hasDecVersionInStaging: boolean;
+  hasPopulatedBrandsInStaging: boolean;
+}): { phase: StagingVerificationPhase; reason: string } {
+  if (params.requestedPhase) {
+    return {
+      phase: params.requestedPhase,
+      reason: `explicitly requested (${params.requestedPhase})`,
+    };
   }
 
-  console.info("\n=== AEGIS PHASE 2A: AUTOMATED STAGING VERIFICATION ===\n");
+  if (
+    params.hasDecVersionInStaging ||
+    params.hasPopulatedBrandsInStaging ||
+    params.stagingCounts.drugs > params.prodCounts.drugs ||
+    params.stagingCounts.ingredients > params.prodCounts.ingredients ||
+    params.stagingCounts.mappings > params.prodCounts.mappings
+  ) {
+    return {
+      phase: "dec2026_enrichment",
+      reason: "detected December enrichment markers (expanded counts, brand backfill, or 2026-12-07 metadata)",
+    };
+  }
+
+  return {
+    phase: "stage3_baseline_parity",
+    reason: "auto-detected Stage 3 baseline parity state (pre-December enrichment)",
+  };
+}
+
+function parsePhaseFromArgv(argv: string[]): StagingVerificationPhase | undefined {
+  const idx = argv.indexOf("--phase");
+  if (idx === -1 || !argv[idx + 1]) return undefined;
+  const raw = argv[idx + 1].trim().toLowerCase();
+  if (raw === "baseline" || raw === "stage3" || raw === "stage3_baseline_parity") {
+    return "stage3_baseline_parity";
+  }
+  if (raw === "dec2026" || raw === "enrichment" || raw === "dec2026_enrichment") {
+    return "dec2026_enrichment";
+  }
+  throw new Error(
+    `Unsupported --phase value "${argv[idx + 1]}". Use "baseline" or "dec2026".`,
+  );
+}
+
+export async function verifyStagingMigration(
+  options: VerifyStagingOptions = {},
+): Promise<{ phase: StagingVerificationPhase }> {
+  let db: VerifyStagingDbLike;
+  if (options.dbOverride) {
+    db = options.dbOverride;
+  } else {
+    await connectToDatabase();
+    if (!mongoose.connection.db) {
+      throw new Error("MongoDB connection handle not available.");
+    }
+    db = mongoose.connection.db as unknown as VerifyStagingDbLike;
+  }
 
   const prodDrugsCol = db.collection("drugs");
   const prodIngCol = db.collection("rxnormingredients");
@@ -28,10 +196,67 @@ export async function verifyStagingMigration(): Promise<void> {
   const ddiCol = db.collection("ddinterinteractions");
   const cieCol = db.collection("clinicalinteractionexplanations");
 
+  // Capture initial production counts cleanly (used in Check 2 & Check 10 without hardcoded totals)
+  const [
+    prodDrugCount,
+    stagingDrugCount,
+    prodIngCount,
+    stagingIngCount,
+    prodDrugIngCount,
+    stagingDrugIngCount,
+    prodDailyCount,
+    stagingDailyCount,
+    initialDpsCount,
+    initialDdiCount,
+    initialCieCount,
+    decDrugVersionCount,
+    decIngVersionCount,
+    decMapVersionCount,
+    brandedStagingDrugsCount,
+  ] = await Promise.all([
+    prodDrugsCol.countDocuments(),
+    stagingDrugsCol.countDocuments(),
+    prodIngCol.countDocuments(),
+    stagingIngCol.countDocuments(),
+    prodDrugIngCol.countDocuments(),
+    stagingDrugIngCol.countDocuments(),
+    prodDailyCol.countDocuments(),
+    stagingDailyCol.countDocuments(),
+    dpsCol.countDocuments(),
+    ddiCol.countDocuments(),
+    cieCol.countDocuments(),
+    stagingDrugsCol.countDocuments({
+      "sourceIdentifiers.sourceVersion": RXNORM_SOURCE_VERSION,
+    }),
+    stagingIngCol.countDocuments({ sourceVersion: RXNORM_SOURCE_VERSION }),
+    stagingDrugIngCol.countDocuments({ sourceVersion: RXNORM_SOURCE_VERSION }),
+    stagingDrugsCol.countDocuments({ "brandNames.0": { $exists: true } }),
+  ]);
+
+  const { phase, reason: phaseReason } = detectVerificationPhase({
+    requestedPhase: options.phase,
+    prodCounts: {
+      drugs: prodDrugCount,
+      ingredients: prodIngCount,
+      mappings: prodDrugIngCount,
+    },
+    stagingCounts: {
+      drugs: stagingDrugCount,
+      ingredients: stagingIngCount,
+      mappings: stagingDrugIngCount,
+    },
+    hasDecVersionInStaging:
+      decDrugVersionCount > 0 || decIngVersionCount > 0 || decMapVersionCount > 0,
+    hasPopulatedBrandsInStaging: brandedStagingDrugsCount > 0,
+  });
+
+  console.info("\n=== AEGIS/EGISE AUTOMATED STAGING VERIFICATION ===");
+  console.info(`Validated Phase: ${phase} (${phaseReason})\n`);
+
   // --------------------------------------------------------------------------
-  // Check 1: Source mappings and representative drug identifiers
+  // Check 1: Source mappings, representative identifiers, and all 17 collisions
   // --------------------------------------------------------------------------
-  console.info("[Check 1/10] Verifying representative drug and ingredient mappings...");
+  console.info(`[Check 1/10] [${phase}] Verifying representative drug, ingredient, and all 17 collision boundaries...`);
   const representativeScds = [
     { name: "Simvastatin 40 MG Oral Tablet", canonicalCui: "198211", oldAui: "12323821" },
     { name: "amiodarone hydrochloride 200 MG Oral Tablet", canonicalCui: "833528", oldAui: "12342459" },
@@ -63,47 +288,230 @@ export async function verifyStagingMigration(): Promise<void> {
     assert.ok(doc, `Ingredient ${ing.name} (canonical CUI ${ing.canonicalCui}) must exist in rxnormingredients_staging`);
     assert.equal(doc.rxAui, ing.oldAui, `Ingredient rxAui must match ${ing.oldAui}`);
   }
-  console.info("  ✓ Check 1 Passed: All representative SCD and ingredient identifiers verified with traceability.");
+
+  // Verify all 17 cross-namespace collision boundaries remain cleanly separated in staging
+  const drugCollisions = [
+    { id: "1442128", expectedCuiName: /diclofenac/i, expectedAuiName: /mycophenolate mofetil/i },
+    { id: "1665497", expectedCuiName: /levofloxacin/i, expectedAuiName: /alosetron/i },
+  ];
+  for (const col of drugCollisions) {
+    const asCui = await stagingDrugsCol.findOne({ rxNormCui: col.id });
+    const asAui = await stagingDrugsCol.findOne({ rxAui: col.id });
+    assert.ok(asCui && asAui, `Collision ID ${col.id} must exist in both rxNormCui and rxAui namespaces in drugs_staging`);
+    assert.notEqual(String(asCui._id), String(asAui._id), `Collision ID ${col.id} must resolve to two distinct drug documents`);
+    assert.match(String(asCui.displayName), col.expectedCuiName);
+    assert.match(String(asAui.displayName), col.expectedAuiName);
+  }
+  const ingCollisionCui = await stagingIngCol.findOne({ rxNormCui: "1306194" });
+  const ingCollisionAui = await stagingIngCol.findOne({ rxAui: "1306194" });
+  assert.ok(ingCollisionCui && ingCollisionAui, "Collision ID 1306194 must exist in both rxNormCui and rxAui namespaces in rxnormingredients_staging");
+  assert.notEqual(String(ingCollisionCui._id), String(ingCollisionAui._id));
+  assert.match(String(ingCollisionCui.ingredientName), /Chamaemelum nobile/i);
+  assert.match(String(ingCollisionAui.ingredientName), /plant stanol ester/i);
+
+  const allowOptionalDecSbds = phase === "stage3_baseline_parity";
+  const stagingCollisionMatrix: Array<{
+    id: string;
+    cuiTarget?: { collection: "drugs" | "ingredients" | "mappings"; pattern: RegExp; optional?: boolean };
+    auiTarget?: { collection: "drugs" | "ingredients" | "mappings"; pattern: RegExp; optional?: boolean };
+  }> = [
+    { id: "1665190", cuiTarget: { collection: "mappings", pattern: /Ativan/i }, auiTarget: { collection: "drugs", pattern: /imatinib/i } },
+    { id: "1666622", cuiTarget: { collection: "drugs", pattern: /baclofen/i }, auiTarget: { collection: "mappings", pattern: /Emend/i } },
+    { id: "2534247", cuiTarget: { collection: "drugs", pattern: /tivozanib/i }, auiTarget: { collection: "mappings", pattern: /Chantix/i } },
+    { id: "2534244", cuiTarget: { collection: "mappings", pattern: /Fotivda/i }, auiTarget: { collection: "mappings", pattern: /Chantix/i } },
+    { id: "1085767", cuiTarget: { collection: "mappings", pattern: /Oralone/i }, auiTarget: { collection: "ingredients", pattern: /palivizumab/i } },
+    { id: "2467167", cuiTarget: { collection: "mappings", pattern: /Nizoral Psoriasis/i }, auiTarget: { collection: "ingredients", pattern: /nelarabine/i } },
+    { id: "1311572", cuiTarget: { collection: "ingredients", pattern: /decyl glucoside/i }, auiTarget: { collection: "mappings", pattern: /Priftin/i } },
+    { id: "197395", cuiTarget: { collection: "drugs", pattern: /benzocaine/i }, auiTarget: { collection: "ingredients", pattern: /Lactobacillus acidophilus/i } },
+    { id: "430551", cuiTarget: { collection: "drugs", pattern: /benznidazole/i }, auiTarget: { collection: "ingredients", pattern: /oxaceprol/i } },
+    { id: "1087281", cuiTarget: { collection: "drugs", pattern: /boron.*calcium carbonate/i }, auiTarget: { collection: "ingredients", pattern: /efavirenz/i } },
+    { id: "1425220", cuiTarget: { collection: "ingredients", pattern: /ceteth-2/i }, auiTarget: { collection: "drugs", pattern: /gabapentin/i } },
+    { id: "2605801", cuiTarget: { collection: "ingredients", pattern: /anisyl acetate/i }, auiTarget: { collection: "drugs", pattern: /lycopene/i } },
+    // 2180558 (Gloperba) & 2756711 (Nelkarmi) CUI sides are optional only before Dec 2026 enrichment; required after enrichment
+    { id: "2180558", cuiTarget: { collection: "mappings", pattern: /Gloperba/i, optional: allowOptionalDecSbds }, auiTarget: { collection: "ingredients", pattern: /azelastine/i } },
+    { id: "2756711", cuiTarget: { collection: "mappings", pattern: /Nelkarmi/i, optional: allowOptionalDecSbds }, auiTarget: { collection: "drugs", pattern: /nilotinib/i } },
+  ];
+
+  const findTargetName = async (
+    id: string,
+    ns: "cui" | "aui",
+    collection: "drugs" | "ingredients" | "mappings",
+  ): Promise<string | null> => {
+    if (collection === "drugs") {
+      const doc = await stagingDrugsCol.findOne(ns === "cui" ? { rxNormCui: id } : { rxAui: id });
+      return doc ? String(doc.displayName ?? "") : null;
+    }
+    if (collection === "ingredients") {
+      const doc = await stagingIngCol.findOne(ns === "cui" ? { rxNormCui: id } : { rxAui: id });
+      return doc ? String(doc.ingredientName ?? "") : null;
+    }
+    const doc = await stagingDrugIngCol.findOne(ns === "cui" ? { drugRxNormCui: id } : { drugRxAui: id });
+    return doc ? String(doc.drugName ?? "") : null;
+  };
+
+  for (const entry of stagingCollisionMatrix) {
+    if (entry.cuiTarget) {
+      const name = await findTargetName(entry.id, "cui", entry.cuiTarget.collection);
+      if (name !== null) {
+        assert.match(name, entry.cuiTarget.pattern, `Collision ${entry.id} CUI side must match expected concept`);
+        if (entry.auiTarget) {
+          assert.doesNotMatch(name, entry.auiTarget.pattern, `Collision ${entry.id} AUI concept leaked into CUI ${entry.cuiTarget.collection}`);
+        }
+      } else {
+        assert.ok(entry.cuiTarget.optional, `Collision ${entry.id} CUI side missing in staging ${entry.cuiTarget.collection}`);
+      }
+      if (entry.auiTarget && entry.auiTarget.collection !== entry.cuiTarget.collection) {
+        const cross = await findTargetName(entry.id, "cui", entry.auiTarget.collection);
+        if (cross !== null) {
+          assert.doesNotMatch(cross, entry.auiTarget.pattern, `Collision ${entry.id} AUI concept leaked into CUI ${entry.auiTarget.collection}`);
+        }
+        if (entry.cuiTarget.collection === "mappings" && entry.auiTarget.collection === "drugs") {
+          assert.equal(cross, null, `SBD CUI ${entry.id} must not pollute drugs_staging.rxNormCui`);
+        }
+      }
+    }
+    if (entry.auiTarget) {
+      const name = await findTargetName(entry.id, "aui", entry.auiTarget.collection);
+      assert.ok(name !== null, `Collision ${entry.id} AUI side missing in staging ${entry.auiTarget.collection}`);
+      assert.match(name, entry.auiTarget.pattern, `Collision ${entry.id} AUI side must match expected concept`);
+      if (entry.cuiTarget) {
+        assert.doesNotMatch(name, entry.cuiTarget.pattern, `Collision ${entry.id} CUI concept leaked into AUI ${entry.auiTarget.collection}`);
+      }
+      if (entry.cuiTarget && entry.cuiTarget.collection !== entry.auiTarget.collection) {
+        const cross = await findTargetName(entry.id, "aui", entry.cuiTarget.collection);
+        if (cross !== null) {
+          assert.doesNotMatch(cross, entry.cuiTarget.pattern, `Collision ${entry.id} CUI concept leaked into AUI ${entry.cuiTarget.collection}`);
+        }
+        if (entry.auiTarget.collection === "mappings" && entry.cuiTarget.collection === "drugs") {
+          assert.equal(cross, null, `SBD AUI ${entry.id} must not pollute drugs_staging.rxAui`);
+        }
+      }
+    }
+  }
+
+  console.info("  ✓ Check 1 Passed: Representative SCDs, ingredients, and all 17 collision boundaries verified with traceability.");
 
   // --------------------------------------------------------------------------
-  // Check 2: Counts and uniqueness of canonical IDs
+  // Check 2: Phase-aware counts, uniqueness, and active production coverage
   // --------------------------------------------------------------------------
-  console.info("[Check 2/10] Verifying counts and identifier uniqueness...");
-  const [prodDrugCount, stagingDrugCount] = await Promise.all([
-    prodDrugsCol.countDocuments(),
-    stagingDrugsCol.countDocuments(),
-  ]);
-  assert.equal(stagingDrugCount, prodDrugCount, "drugs_staging count must match production drugs count");
+  console.info(`[Check 2/10] [${phase}] Verifying uniqueness, phase-appropriate counts, and active production coverage...`);
+
   const uniqueDrugCuis = await stagingDrugsCol.distinct("rxNormCui");
   assert.equal(uniqueDrugCuis.length, stagingDrugCount, "All drugs_staging rxNormCui values must be unique (0 collisions)");
 
-  const [prodIngCount, stagingIngCount] = await Promise.all([
-    prodIngCol.countDocuments(),
-    stagingIngCol.countDocuments(),
-  ]);
-  assert.equal(stagingIngCount, prodIngCount, "rxnormingredients_staging count must match production count");
   const uniqueIngCuis = await stagingIngCol.distinct("rxNormCui");
   assert.equal(uniqueIngCuis.length, stagingIngCount, "All rxnormingredients_staging rxNormCui values must be unique (0 collisions)");
 
-  const [prodDrugIngCount, stagingDrugIngCount] = await Promise.all([
-    prodDrugIngCol.countDocuments(),
-    stagingDrugIngCol.countDocuments(),
-  ]);
-  assert.equal(stagingDrugIngCount, prodDrugIngCount, "rxnormdrugingredients_staging count must match production count");
+  const stagingDrugCuiSet = new Set(uniqueDrugCuis.map((v) => String(v ?? "").trim()).filter(Boolean));
+  const stagingIngCuiSet = new Set(uniqueIngCuis.map((v) => String(v ?? "").trim()).filter(Boolean));
 
-  const [prodDailyCount, stagingDailyCount] = await Promise.all([
-    prodDailyCol.countDocuments(),
-    stagingDailyCol.countDocuments(),
-  ]);
-  assert.equal(stagingDailyCount, prodDailyCount, "dailymedevidence_staging count must match production count");
-  console.info(`  ✓ Check 2 Passed: Exact document counts (drugs: ${stagingDrugCount}, ingredients: ${stagingIngCount}, relationships: ${stagingDrugIngCount}, dailymed: ${stagingDailyCount}) and 100% uniqueness confirmed.`);
+  const { auiToCui } = loadAuiToCuiDictionaries(options.auiToCuiOverride);
+  const prodDrugs = await prodDrugsCol.find({}).toArray();
+  const prodIngs = await prodIngCol.find({}).toArray();
+
+  if (phase === "stage3_baseline_parity") {
+    assert.equal(stagingDrugCount, prodDrugCount, "Baseline parity: drugs_staging count must match production drugs count");
+    assert.equal(stagingIngCount, prodIngCount, "Baseline parity: rxnormingredients_staging count must match production count");
+    assert.equal(stagingDrugIngCount, prodDrugIngCount, "Baseline parity: rxnormdrugingredients_staging count must match production count");
+    assert.equal(stagingDailyCount, prodDailyCount, "Baseline parity: dailymedevidence_staging count must match production dailymedevidence count");
+
+    // Verify 100% of production drug & ingredient canonical CUIs exist in staging
+    const missingProdDrugs = prodDrugs.filter((d) => {
+      const can = auiToCui.get(String(d.rxNormCui ?? "").trim()) ?? String(d.rxNormCui ?? "").trim();
+      return !stagingDrugCuiSet.has(can);
+    });
+    const missingProdIngs = prodIngs.filter((i) => {
+      const can = auiToCui.get(String(i.rxNormCui ?? "").trim()) ?? String(i.rxNormCui ?? "").trim();
+      return !stagingIngCuiSet.has(can);
+    });
+    assert.equal(missingProdDrugs.length, 0, `Baseline parity lost ${missingProdDrugs.length} production drugs in drugs_staging`);
+    assert.equal(missingProdIngs.length, 0, `Baseline parity lost ${missingProdIngs.length} production ingredients in rxnormingredients_staging`);
+
+    console.info(
+      `  ✓ Check 2 Passed [${phase}]: Exact parity & uniqueness confirmed (drugs: ${stagingDrugCount}, ingredients: ${stagingIngCount}, relationships: ${stagingDrugIngCount}, dailymed: ${stagingDailyCount}).`,
+    );
+  } else {
+    // dec2026_enrichment: counts are not expected to equal prod; verify active prod coverage & Dec enrichment
+    let activeDecScds = options.activeDecCuisOverride?.activeScds;
+    let activeDecIns = options.activeDecCuisOverride?.activeIns;
+    if (!activeDecScds || !activeDecIns) {
+      const consoPath = path.join(resolveRxNormRrfDir(), "RXNCONSO.RRF");
+      if (fs.existsSync(consoPath)) {
+        const parsedConso = parseRxNormConsoFile(consoPath);
+        activeDecScds = new Set(parsedConso.activeScdsByCui.keys());
+        activeDecIns = new Set(parsedConso.activeInsByCui.keys());
+      }
+    }
+
+    const activeProdDrugCuis = new Set<string>();
+    let retiredProdDrugsSkipped = 0;
+    for (const d of prodDrugs) {
+      const can = auiToCui.get(String(d.rxNormCui ?? "").trim()) ?? String(d.rxNormCui ?? "").trim();
+      if (activeDecScds && !activeDecScds.has(can)) {
+        retiredProdDrugsSkipped++;
+        continue;
+      }
+      if (can) activeProdDrugCuis.add(can);
+    }
+
+    const activeProdIngCuis = new Set<string>();
+    let retiredProdIngsSkipped = 0;
+    for (const i of prodIngs) {
+      if (i.isActive === false) continue;
+      const can = auiToCui.get(String(i.rxNormCui ?? "").trim()) ?? String(i.rxNormCui ?? "").trim();
+      if (activeDecIns && !activeDecIns.has(can)) {
+        retiredProdIngsSkipped++;
+        continue;
+      }
+      if (can) activeProdIngCuis.add(can);
+    }
+
+    const missingActiveProdDrugs = [...activeProdDrugCuis].filter((cui) => !stagingDrugCuiSet.has(cui));
+    const missingActiveProdIngs = [...activeProdIngCuis].filter((cui) => !stagingIngCuiSet.has(cui));
+
+    assert.equal(
+      missingActiveProdDrugs.length,
+      0,
+      `December enrichment dropped ${missingActiveProdDrugs.length} active production SCD(s) from drugs_staging (e.g. ${missingActiveProdDrugs.slice(0, 5).join(", ")})`,
+    );
+    assert.equal(
+      missingActiveProdIngs.length,
+      0,
+      `December enrichment dropped ${missingActiveProdIngs.length} active production ingredient(s) from rxnormingredients_staging (e.g. ${missingActiveProdIngs.slice(0, 5).join(", ")})`,
+    );
+
+    // Ensure DailyMed staging covers every canonical (ingredientCui, setId) in live dailymedevidence
+    const prodDailyDocs = await prodDailyCol.find({}).toArray();
+    const stagingDailyDocs = await stagingDailyCol.find({}).toArray();
+    const stagingDailyPairSet = new Set(
+      stagingDailyDocs.map((d) => `${String(d.ingredientRxNormCui ?? "").trim()}:::${String(d.setId ?? "").trim()}`),
+    );
+    const missingDailyPairs = prodDailyDocs.filter((p) => {
+      const rawIng = String(p.ingredientRxNormCui ?? "").trim();
+      const canIng = auiToCui.get(rawIng) ?? rawIng;
+      return !stagingDailyPairSet.has(`${canIng}:::${String(p.setId ?? "").trim()}`);
+    });
+    assert.equal(
+      missingDailyPairs.length,
+      0,
+      `December enrichment is missing ${missingDailyPairs.length} live dailymedevidence record(s) in dailymedevidence_staging`,
+    );
+
+    assert.ok(
+      stagingDrugCount > 0 && stagingIngCount > 0 && stagingDrugIngCount > 0,
+      "Staging collections must be non-empty in dec2026_enrichment phase",
+    );
+
+    console.info(
+      `  ✓ Check 2 Passed [${phase}]: Active production coverage preserved (${activeProdDrugCuis.size}/${activeProdDrugCuis.size} active SCDs, ${activeProdIngCuis.size}/${activeProdIngCuis.size} active INs; ${retiredProdDrugsSkipped} retired SCDs / ${retiredProdIngsSkipped} retired INs excluded); staging totals: drugs=${stagingDrugCount}, ingredients=${stagingIngCount}, relationships=${stagingDrugIngCount}, dailymed=${stagingDailyCount}.`,
+    );
+  }
 
   // --------------------------------------------------------------------------
   // Check 3: Referential integrity across drug-ingredient relationships
   // --------------------------------------------------------------------------
-  console.info("[Check 3/10] Verifying referential integrity (SCD vs SBD handling)...");
+  console.info(`[Check 3/10] [${phase}] Verifying referential integrity (SCD vs SBD handling)...`);
 
-  // 3a. Ingredient referential integrity: 100% of relationships must resolve to rxnormingredients_staging
   const orphanIngs = await stagingDrugIngCol.aggregate([
     {
       $lookup: {
@@ -118,14 +526,9 @@ export async function verifyStagingMigration(): Promise<void> {
   ]).toArray();
   assert.equal(orphanIngs.length, 0, "No orphan ingredientRxNormCui in rxnormdrugingredients_staging");
 
-  // 3b. Partition drug relationships into SCD (clinical drugs) and SBD (branded drugs)
-  // In the AEGIS architecture, drugs_staging holds exclusively SCD concepts (TTY=SCD, no bracketed brand name),
-  // while rxnormdrugingredients_staging holds mappings for both SCD and branded SBD concepts.
   const allStagingDrugIngs = await stagingDrugIngCol.find({}).toArray();
-  const stagingDrugCuis = new Set(await stagingDrugsCol.distinct("rxNormCui"));
-
-  const scdRelationships = allStagingDrugIngs.filter((rel) => !/\[.+\]$/.test(rel.drugName));
-  const sbdRelationships = allStagingDrugIngs.filter((rel) => /\[.+\]$/.test(rel.drugName));
+  const scdRelationships = allStagingDrugIngs.filter((rel) => !/\[.+\]$/.test(String(rel.drugName ?? "")));
+  const sbdRelationships = allStagingDrugIngs.filter((rel) => /\[.+\]$/.test(String(rel.drugName ?? "")));
 
   assert.equal(
     scdRelationships.length + sbdRelationships.length,
@@ -133,17 +536,18 @@ export async function verifyStagingMigration(): Promise<void> {
     "Every relationship must be classified as either SCD (clinical) or SBD (branded)",
   );
 
-  // 3c. Assert 100% of SCD relationships resolve to drugs_staging (0 missing SCDs)
-  const orphanScdDrugs = scdRelationships.filter((rel) => !stagingDrugCuis.has(rel.drugRxNormCui));
+  const orphanScdDrugs = scdRelationships.filter(
+    (rel) => !stagingDrugCuiSet.has(String(rel.drugRxNormCui ?? "")),
+  );
   assert.equal(
     orphanScdDrugs.length,
     0,
     `All SCD drug relationships must resolve to drugs_staging (found ${orphanScdDrugs.length} missing SCDs)`,
   );
 
-  // 3d. Assert that SBD relationships are branded drugs outside the SCD catalogue
-  // and confirm drugs_staging contains zero branded SBD concepts
-  const sbdInDrugsStaging = sbdRelationships.filter((rel) => stagingDrugCuis.has(rel.drugRxNormCui));
+  const sbdInDrugsStaging = sbdRelationships.filter((rel) =>
+    stagingDrugCuiSet.has(String(rel.drugRxNormCui ?? "")),
+  );
   assert.equal(
     sbdInDrugsStaging.length,
     0,
@@ -151,15 +555,13 @@ export async function verifyStagingMigration(): Promise<void> {
   );
 
   console.info(
-    `  ✓ Check 3 Passed: 100% ingredient resolution (24,137/24,137). ` +
-    `SCD drug resolution: ${scdRelationships.length}/${scdRelationships.length} (100.0%). ` +
-    `Branded SBD relationships: ${sbdRelationships.length} (consistently separated from SCD catalogue).`,
+    `  ✓ Check 3 Passed: 100% ingredient & SCD resolution (${allStagingDrugIngs.length.toLocaleString()} mappings: ${scdRelationships.length.toLocaleString()} SCD, ${sbdRelationships.length.toLocaleString()} SBD cleanly separated).`,
   );
 
   // --------------------------------------------------------------------------
   // Check 4: DailyMed records map to ingredients and preserve label evidence
   // --------------------------------------------------------------------------
-  console.info("[Check 4/10] Verifying DailyMed evidence referential integrity and content...");
+  console.info(`[Check 4/10] [${phase}] Verifying DailyMed evidence referential integrity and content...`);
   const orphanDaily = await stagingDailyCol.aggregate([
     {
       $lookup: {
@@ -178,84 +580,69 @@ export async function verifyStagingMigration(): Promise<void> {
     $or: [{ sections: { $size: 0 } }, { labelTitle: { $exists: false } }],
   });
   assert.equal(emptyDailyLabels, 0, "All dailymedevidence_staging documents must have label sections and titles");
-  console.info("  ✓ Check 4 Passed: All 164 DailyMed records link to canonical ingredients with preserved section text.");
+  console.info(`  ✓ Check 4 Passed: All ${stagingDailyCount} DailyMed staging records link to canonical ingredients with preserved section text (prod holds ${prodDailyCount} records).`);
 
   // --------------------------------------------------------------------------
-  // Check 5: Existing clinical explanation records still match
+  // Check 5: Existing clinical explanation records match staging ingredients
   // --------------------------------------------------------------------------
-  console.info("[Check 5/10] Verifying clinical interaction explanations match canonical ingredients...");
+  console.info(`[Check 5/10] [${phase}] Verifying clinical interaction explanations match canonical staging ingredients...`);
   const explanations = await cieCol.find({}).toArray();
-  assert.equal(explanations.length, 1, "Expected 1 seeded clinical interaction explanation");
-  const exp = explanations[0];
+  assert.ok(explanations.length >= 1, "Expected at least 1 clinical interaction explanation record");
 
-  const firstIng = await stagingIngCol.findOne({ rxNormCui: exp.firstIngredientRxNormCui });
-  const secondIng = await stagingIngCol.findOne({ rxNormCui: exp.secondIngredientRxNormCui });
-  assert.ok(firstIng, `First ingredient CUI ${exp.firstIngredientRxNormCui} must exist in rxnormingredients_staging`);
-  assert.ok(secondIng, `Second ingredient CUI ${exp.secondIngredientRxNormCui} must exist in rxnormingredients_staging`);
-  assert.equal(firstIng.ingredientName, "aspirin");
-  assert.equal(secondIng.ingredientName, "sildenafil");
-  console.info(`  ✓ Check 5 Passed: Clinical explanation (${firstIng.ingredientName} + ${secondIng.ingredientName}) resolves directly against canonical CUIs ${firstIng.rxNormCui} and ${secondIng.rxNormCui}.`);
+  for (const exp of explanations) {
+    const firstIng = await stagingIngCol.findOne({ rxNormCui: exp.firstIngredientRxNormCui });
+    const secondIng = await stagingIngCol.findOne({ rxNormCui: exp.secondIngredientRxNormCui });
+    assert.ok(firstIng, `First ingredient CUI ${exp.firstIngredientRxNormCui} must exist in rxnormingredients_staging`);
+    assert.ok(secondIng, `Second ingredient CUI ${exp.secondIngredientRxNormCui} must exist in rxnormingredients_staging`);
+  }
+
+  const benchmarkExplanation = await cieCol.findOne({
+    $or: [
+      { firstIngredientRxNormCui: "1191", secondIngredientRxNormCui: "136411" },
+      { firstIngredientRxNormCui: "136411", secondIngredientRxNormCui: "1191" },
+    ],
+  });
+  assert.ok(benchmarkExplanation, "Benchmark aspirin (1191) + sildenafil (136411) clinical explanation must resolve");
+  console.info(`  ✓ Check 5 Passed: All ${explanations.length} clinical explanation record(s) (including benchmark aspirin + sildenafil) resolve against canonical ingredients.`);
 
   // --------------------------------------------------------------------------
   // Check 6: TWOSIDES lookups for verified representative pairs
   // --------------------------------------------------------------------------
-  console.info("[Check 6/10] Verifying TWOSIDES pharmacovigilance lookups with canonical CUIs...");
+  console.info(`[Check 6/10] [${phase}] Verifying TWOSIDES pharmacovigilance benchmark lookups...`);
   const simvaCui = "36567";
+  const queryBidirectional = async (cuiA: string, cuiB: string) => {
+    return dpsCol.findOne({
+      $or: [
+        { firstRxNormCui: cuiA, secondRxNormCui: cuiB },
+        { firstRxNormCui: cuiB, secondRxNormCui: cuiA },
+      ],
+    });
+  };
 
-  // Simvastatin + Amiodarone (703) -> Verified: 1868 events
-  const amioPair = await dpsCol.findOne({
-    $or: [
-      { firstRxNormCui: simvaCui, secondRxNormCui: "703" },
-      { firstRxNormCui: "703", secondRxNormCui: simvaCui },
-    ],
-  });
+  const amioPair = await queryBidirectional(simvaCui, "703");
   assert.ok(amioPair, "Simvastatin + Amiodarone must resolve in TWOSIDES drugpairsummaries");
   assert.equal(amioPair.eventCount, 1868, "Simvastatin + Amiodarone eventCount must equal 1868");
 
-  // Simvastatin + Verapamil (11170) -> Verified: 1556 events
-  const veraPair = await dpsCol.findOne({
-    $or: [
-      { firstRxNormCui: simvaCui, secondRxNormCui: "11170" },
-      { firstRxNormCui: "11170", secondRxNormCui: simvaCui },
-    ],
-  });
+  const veraPair = await queryBidirectional(simvaCui, "11170");
   assert.ok(veraPair, "Simvastatin + Verapamil must resolve in TWOSIDES drugpairsummaries");
   assert.equal(veraPair.eventCount, 1556, "Simvastatin + Verapamil eventCount must equal 1556");
 
-  // Simvastatin + Gemfibrozil (4719) -> Verified: 1301 events
-  const gemPair = await dpsCol.findOne({
-    $or: [
-      { firstRxNormCui: simvaCui, secondRxNormCui: "4719" },
-      { firstRxNormCui: "4719", secondRxNormCui: simvaCui },
-    ],
-  });
+  const gemPair = await queryBidirectional(simvaCui, "4719");
   assert.ok(gemPair, "Simvastatin + Gemfibrozil must resolve in TWOSIDES drugpairsummaries");
   assert.equal(gemPair.eventCount, 1301, "Simvastatin + Gemfibrozil eventCount must equal 1301");
 
-  // Simvastatin + Warfarin (11289) -> Verified: 3373 events
-  const warfPair = await dpsCol.findOne({
-    $or: [
-      { firstRxNormCui: simvaCui, secondRxNormCui: "11289" },
-      { firstRxNormCui: "11289", secondRxNormCui: simvaCui },
-    ],
-  });
+  const warfPair = await queryBidirectional(simvaCui, "11289");
   assert.ok(warfPair, "Simvastatin + Warfarin must resolve in TWOSIDES drugpairsummaries");
   assert.equal(warfPair.eventCount, 3373, "Simvastatin + Warfarin eventCount must equal 3373");
 
-  // Simvastatin + Amlodipine (17767) -> Verified ABSENT in TWOSIDES dataset
-  const amlodPair = await dpsCol.findOne({
-    $or: [
-      { firstRxNormCui: simvaCui, secondRxNormCui: "17767" },
-      { firstRxNormCui: "17767", secondRxNormCui: simvaCui },
-    ],
-  });
-  assert.equal(amlodPair, null, "Simvastatin + Amlodipine is verified as ABSENT in TWOSIDES drugpairsummaries (no fabrication)");
-  console.info("  ✓ Check 6 Passed: TWOSIDES correctly matches 4 pairs (1868, 1556, 1301, 3373 events) and confirms absence of Amlodipine.");
+  const amlodPair = await queryBidirectional(simvaCui, "17767");
+  assert.equal(amlodPair, null, "Simvastatin + Amlodipine is verified as ABSENT in TWOSIDES drugpairsummaries");
+  console.info("  ✓ Check 6 Passed: TWOSIDES matches all 4 positive benchmark pairs (1868, 1556, 1301, 3373) and confirms absence of Amlodipine.");
 
   // --------------------------------------------------------------------------
   // Check 7: DDInter interaction lookups remain consistent
   // --------------------------------------------------------------------------
-  console.info("[Check 7/10] Verifying DDInter lookups for all 5 representative pairs...");
+  console.info(`[Check 7/10] [${phase}] Verifying DDInter lookups for 5 benchmark pairs...`);
   const testPairs = [
     { a: "Simvastatin", b: "Amiodarone", expectedLevel: "Major" },
     { a: "Simvastatin", b: "Verapamil", expectedLevel: "Major" },
@@ -275,67 +662,50 @@ export async function verifyStagingMigration(): Promise<void> {
     assert.ok(doc, `DDInter record for ${p.a} + ${p.b} must exist`);
     assert.equal(doc.level, p.expectedLevel, `DDInter level for ${p.a} + ${p.b} must equal ${p.expectedLevel}`);
   }
-  console.info("  ✓ Check 7 Passed: All 5 DDInter interactions verified with identical severity levels.");
+  console.info("  ✓ Check 7 Passed: All 5 DDInter benchmark interactions verified.");
 
   // --------------------------------------------------------------------------
-  // Check 8: Indexes on staging collections preserved
+  // Check 8: Strict schema-aligned index parity on ALL staging collections
   // --------------------------------------------------------------------------
-  console.info("[Check 8/10] Verifying indexes on all staging collections...");
-  const drugIndexes = await stagingDrugsCol.indexes();
-  assert.ok(drugIndexes.some((i) => i.name === "rxNormCui_1" && i.unique), "Unique rxNormCui_1 index on drugs_staging");
-  assert.ok(drugIndexes.some((i) => i.name === "normalizedName_1"), "normalizedName_1 index on drugs_staging");
+  console.info(`[Check 8/10] [${phase}] Verifying all required drug, ingredient, bridge, and DailyMed staging indexes (fail-fast)...`);
+  const [drugIndexes, ingIndexes, drugIngIndexes, dailyIndexes] = await Promise.all([
+    stagingDrugsCol.indexes(),
+    stagingIngCol.indexes(),
+    stagingDrugIngCol.indexes(),
+    stagingDailyCol.indexes(),
+  ]);
 
-  const ingIndexes = await stagingIngCol.indexes();
-  assert.ok(ingIndexes.some((i) => i.name === "rxNormCui_1" && i.unique), "Unique rxNormCui_1 index on rxnormingredients_staging");
+  assertCollectionIndexesMatch("drugs_staging", drugIndexes);
+  assertCollectionIndexesMatch("rxnormingredients_staging", ingIndexes);
+  assertCollectionIndexesMatch("rxnormdrugingredients_staging", drugIngIndexes);
+  assertCollectionIndexesMatch("dailymedevidence_staging", dailyIndexes);
 
-  const drugIngIndexes = await stagingDrugIngCol.indexes();
-  assert.ok(
-    drugIngIndexes.some((i) => i.name === "drugRxNormCui_1_ingredientRxNormCui_1" && i.unique),
-    "Compound unique index on rxnormdrugingredients_staging",
+  console.info(
+    `  ✓ Check 8 Passed: All required indexes verified (${STAGING_INDEX_SPECS.drugs_staging.length} drugs, ${STAGING_INDEX_SPECS.rxnormingredients_staging.length} ingredients, ${STAGING_INDEX_SPECS.rxnormdrugingredients_staging.length} bridge, ${STAGING_INDEX_SPECS.dailymedevidence_staging.length} DailyMed).`,
   );
 
-  const dailyIndexes = await stagingDailyCol.indexes();
-  assert.ok(
-    dailyIndexes.some((i) => i.name === "ingredientRxNormCui_1_setId_1" && i.unique),
-    "Compound unique index on dailymedevidence_staging",
-  );
-  console.info("  ✓ Check 8 Passed: All required unique, compound, and text indexes verified on staging collections.");
-
   // --------------------------------------------------------------------------
-  // Check 9: API Contract Simulation (End-to-End Resolution)
+  // Check 9: End-to-End Resolution Workflow Simulation
   // --------------------------------------------------------------------------
-  console.info("[Check 9/10] Simulating interaction resolution workflow on staging data (bidirectional TWOSIDES)...");
+  console.info(`[Check 9/10] [${phase}] Simulating interaction resolution workflow on staging data...`);
   const selectedScdIds = ["198211", "833528"]; // Simvastatin 40mg + Amiodarone 200mg
-
   const mappings = await stagingDrugIngCol
     .find({ drugRxNormCui: { $in: selectedScdIds }, isActive: true })
     .toArray();
 
-  const ingIds = [...new Set(mappings.map((m) => m.ingredientRxNormCui))];
+  const ingIds = [...new Set(mappings.map((m) => String(m.ingredientRxNormCui ?? "")))];
   assert.deepEqual(ingIds.sort(), ["36567", "703"].sort(), "Resolved ingredients must be canonical Simvastatin and Amiodarone");
-
-  // Test bidirectional TWOSIDES lookup for existing pair
-  const queryBidirectional = async (cuiA: string, cuiB: string) => {
-    return dpsCol.findOne({
-      $or: [
-        { firstRxNormCui: cuiA, secondRxNormCui: cuiB },
-        { firstRxNormCui: cuiB, secondRxNormCui: cuiA },
-      ],
-    });
-  };
 
   const twosidesForward = await queryBidirectional("703", "36567");
   const twosidesReverse = await queryBidirectional("36567", "703");
-  assert.ok(twosidesForward, "TWOSIDES signal must be found when querying forward orientation (703, 36567)");
-  assert.ok(twosidesReverse, "TWOSIDES signal must be found when querying reverse orientation (36567, 703)");
-  assert.equal(twosidesForward._id.toString(), twosidesReverse._id.toString(), "Both orientations must resolve to the identical single record");
-  assert.equal(twosidesForward.eventCount, 1868, "TWOSIDES eventCount must equal 1868");
+  assert.ok(twosidesForward && twosidesReverse);
+  assert.equal(String(twosidesForward._id), String(twosidesReverse._id), "Both orientations must resolve to the identical record");
+  assert.equal(twosidesForward.eventCount, 1868);
 
-  // Test pair that does NOT exist in TWOSIDES dataset (Simvastatin 36567 + Amlodipine 17767)
   const nonExistentForward = await queryBidirectional("36567", "17767");
   const nonExistentReverse = await queryBidirectional("17767", "36567");
-  assert.equal(nonExistentForward, null, "Simvastatin + Amlodipine must return null in forward query");
-  assert.equal(nonExistentReverse, null, "Simvastatin + Amlodipine must return null in reverse query");
+  assert.equal(nonExistentForward, null);
+  assert.equal(nonExistentReverse, null);
 
   const ddinterMatch = await ddiCol.findOne({
     $or: [
@@ -345,12 +715,12 @@ export async function verifyStagingMigration(): Promise<void> {
     isActive: true,
   });
   assert.ok(ddinterMatch, "DDInter must be found for resolved ingredient names");
-  console.info("  ✓ Check 9 Passed: Simulated API resolution accurately correlates SCD -> Ingredient -> TWOSIDES (bidirectional verified, non-existent pair confirmed null) + DDInter.");
+  console.info("  ✓ Check 9 Passed: Simulated API resolution correlates SCD -> Ingredient -> TWOSIDES + DDInter cleanly.");
 
   // --------------------------------------------------------------------------
-  // Check 10: Production database left 100% untouched
+  // Check 10: Production database remained completely untouched during verification
   // --------------------------------------------------------------------------
-  console.info("[Check 10/10] Verifying production collections remained completely untouched...");
+  console.info(`[Check 10/10] [${phase}] Verifying production collections remained completely untouched...`);
   const prodCheckCounts = await Promise.all([
     prodDrugsCol.countDocuments(),
     prodIngCol.countDocuments(),
@@ -361,18 +731,21 @@ export async function verifyStagingMigration(): Promise<void> {
     cieCol.countDocuments(),
   ]);
 
-  assert.equal(prodCheckCounts[0], 12059, "Production drugs count must be unchanged (12,059)");
-  assert.equal(prodCheckCounts[1], 5839, "Production rxnormingredients count must be unchanged (5,839)");
-  assert.equal(prodCheckCounts[2], 24137, "Production rxnormdrugingredients count must be unchanged (24,137)");
-  assert.equal(prodCheckCounts[3], 164, "Production dailymedevidence count must be unchanged (164)");
-  assert.equal(prodCheckCounts[4], 211990, "Production drugpairsummaries count must be unchanged (211,990)");
-  assert.equal(prodCheckCounts[5], 159645, "Production ddinterinteractions count must be unchanged (159,645)");
-  assert.equal(prodCheckCounts[6], 1, "Production clinicalinteractionexplanations count must be unchanged (1)");
-  console.info("  ✓ Check 10 Passed: Production database is 100% identical and untouched.");
+  assert.equal(prodCheckCounts[0], prodDrugCount, "Production drugs count must be unchanged");
+  assert.equal(prodCheckCounts[1], prodIngCount, "Production rxnormingredients count must be unchanged");
+  assert.equal(prodCheckCounts[2], prodDrugIngCount, "Production rxnormdrugingredients count must be unchanged");
+  assert.equal(prodCheckCounts[3], prodDailyCount, "Production dailymedevidence count must be unchanged");
+  assert.equal(prodCheckCounts[4], initialDpsCount, "Production drugpairsummaries count must be unchanged");
+  assert.equal(prodCheckCounts[5], initialDdiCount, "Production ddinterinteractions count must be unchanged");
+  assert.equal(prodCheckCounts[6], initialCieCount, "Production clinicalinteractionexplanations count must be unchanged");
+  assert.ok(initialDpsCount > 0 && initialDdiCount > 0 && initialCieCount > 0, "Core evidence collections must be non-empty");
+  console.info(`  ✓ Check 10 Passed [${phase}]: Production database unchanged (drugs=${prodCheckCounts[0]}, ingredients=${prodCheckCounts[1]}, bridge=${prodCheckCounts[2]}, dailymed=${prodCheckCounts[3]}, dps=${prodCheckCounts[4]}, ddinter=${prodCheckCounts[5]}, explanations=${prodCheckCounts[6]}).`);
 
   console.info("\n=======================================================");
-  console.info("ALL 10 AUTOMATED VERIFICATION CHECKS PASSED SUCCESSFULLY!");
+  console.info(`ALL 10 VERIFICATION CHECKS PASSED [${phase}]!`);
   console.info("=======================================================\n");
+
+  return { phase };
 }
 
 const isMain =
@@ -390,13 +763,22 @@ const isMain =
     import.meta.url.endsWith(path.basename(process.argv[1])));
 
 if (isMain) {
-  verifyStagingMigration()
+  let requestedPhase: StagingVerificationPhase | undefined;
+  try {
+    requestedPhase = parsePhaseFromArgv(process.argv.slice(2));
+  } catch (error) {
+    console.error("\n❌ Invalid verification arguments:", error);
+    process.exit(1);
+  }
+
+  verifyStagingMigration({ phase: requestedPhase })
     .catch((error) => {
       console.error("\n❌ Verification FAILED:", error);
       process.exitCode = 1;
     })
     .finally(async () => {
-      await mongoose.disconnect();
+      if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+      }
     });
 }
-

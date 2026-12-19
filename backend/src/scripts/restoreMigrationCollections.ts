@@ -5,14 +5,18 @@ import path from "node:path";
 import zlib from "node:zlib";
 import mongoose from "mongoose";
 import {
+  ALL_BACKUP_COLLECTIONS,
   MIGRATION_COLLECTIONS,
-  MigrationCollectionName,
   REPRESENTATIVE_VECTORS,
   extractSupportedIndexOptions,
   verifyIndexDefinitionsDeep,
   computeFileSha256,
   verifyGzipArchiveIntegrity,
   sanitizeMongoUri,
+  resolveBackupTargetCollections,
+  resolveCreateIndexKeySpec,
+  type BackupCollectionName,
+  type BackupScope,
 } from "./backupMigrationCollections.js";
 
 export interface RestoreOptions {
@@ -24,7 +28,10 @@ export interface RestoreOptions {
   cleanTestCollections: boolean;
   confirmIsolatedTestTarget: boolean;
   isDryRun: boolean;
-  collections?: MigrationCollectionName[];
+  scope?: BackupScope;
+  includeStaging?: boolean;
+  stagingOnly?: boolean;
+  collections?: BackupCollectionName[];
 }
 
 export interface CollectionRestoreSummary {
@@ -118,11 +125,11 @@ export function validateIsolatedTestTarget(
 }
 
 /**
- * Locates the cold storage archive and sidecar index files for a migration collection.
+ * Locates the cold storage archive and sidecar index files for a migration or staging collection.
  */
 export function findArchiveFiles(
   archiveDir: string,
-  collectionName: MigrationCollectionName,
+  collectionName: BackupCollectionName,
   timestamp?: string,
   tag?: string,
 ): { archiveFile: string; checksumFile: string; indexFile?: string } {
@@ -235,6 +242,59 @@ export function parseRestoreArgs(args: string[]): RestoreOptions {
   const confirmIsolatedTestTarget = args.includes("--confirm-isolated-test-target");
   const isDryRun = args.includes("--dry-run") || !args.includes("--execute");
 
+  const hasStaging = args.includes("--staging") || args.includes("--staging-only");
+  const hasIncludeStaging = args.includes("--include-staging") || args.includes("--all");
+  const hasProduction = args.includes("--production") || args.includes("--prod");
+
+  let explicitScope: BackupScope | undefined;
+  const scopeIdx = args.indexOf("--scope");
+  if (scopeIdx !== -1) {
+    const val = args[scopeIdx + 1]?.trim().toLowerCase();
+    if (val !== "production" && val !== "staging" && val !== "all") {
+      throw new Error(
+        `Invalid --scope value '${args[scopeIdx + 1] ?? ""}'. Allowed: production, staging, all.`,
+      );
+    }
+    explicitScope = val;
+  }
+  const scopeEqArg = args.find((a) => a.startsWith("--scope="));
+  if (scopeEqArg) {
+    const val = scopeEqArg.slice("--scope=".length).trim().toLowerCase();
+    if (val !== "production" && val !== "staging" && val !== "all") {
+      throw new Error(
+        `Invalid --scope= value '${val}'. Allowed: production, staging, all.`,
+      );
+    }
+    explicitScope = val;
+  }
+
+  const activeScopeFlags = [hasStaging, hasIncludeStaging, hasProduction].filter(Boolean).length;
+  if (activeScopeFlags > 1) {
+    throw new Error(
+      "Conflicting restore scope flags: pass only one of --staging, --include-staging/--all, or --production.",
+    );
+  }
+
+  let requestedScope: BackupScope = explicitScope ?? "production";
+  if (hasStaging) {
+    if (explicitScope && explicitScope !== "staging") {
+      throw new Error(`Conflicting flags: --staging cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "staging";
+  } else if (hasIncludeStaging) {
+    if (explicitScope && explicitScope !== "all") {
+      throw new Error(`Conflicting flags: --include-staging/--all cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "all";
+  } else if (hasProduction) {
+    if (explicitScope && explicitScope !== "production") {
+      throw new Error(`Conflicting flags: --production cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "production";
+  }
+
+  const { collections } = resolveBackupTargetCollections({ scope: requestedScope });
+
   return {
     targetUri,
     archiveDir,
@@ -243,6 +303,8 @@ export function parseRestoreArgs(args: string[]): RestoreOptions {
     cleanTestCollections,
     confirmIsolatedTestTarget,
     isDryRun,
+    scope: requestedScope,
+    collections,
   };
 }
 
@@ -267,6 +329,10 @@ STRICT SAFETY RULES:
 OPTIONS:
   --target-uri <uri>              Explicit MongoDB URI for isolated test target database (REQUIRED).
   --archive-dir <path>            Directory containing cold-storage backup archives (default: backups/cold_storage).
+  --production                    Restore the 4 production backup collections (default).
+  --staging                       Restore the 4 *_staging backup collections ONLY.
+  --include-staging               Restore BOTH production and *_staging backup collections (8 total).
+  --scope <mode>                  Explicit scope: 'production' | 'staging' | 'all'.
   --timestamp <string>            Optional specific backup timestamp to restore.
   --tag <string>                  Optional label tag.
   --dry-run                       Validate archives, checksums, and safety without writing to target (default).
@@ -295,10 +361,19 @@ export async function runMigrationRestore(
     isDryRun,
   } = options;
 
+  const { scope: resolvedScope, collections: targetCollections } = resolveBackupTargetCollections({
+    scope: options.scope,
+    includeStaging: options.includeStaging,
+    stagingOnly: options.stagingOnly,
+    collections: options.collections,
+  });
+
   console.info("\n==================================================================");
   console.info("AEGIS ISOLATED DATABASE RESTORE UTILITY (PHASE 2C-2)");
   console.info("==================================================================");
   console.info(`Operating Mode:        ${isDryRun ? "DRY-RUN (ARCHIVE INTEGRITY CHECK ONLY)" : "EXECUTION (TEST RESTORE ENABLED)"}`);
+  console.info(`Restore Scope:         ${resolvedScope}`);
+  console.info(`Target Collections:    ${targetCollections.join(", ")}`);
   console.info(`Target Database URI:   ${sanitizeMongoUri(targetUri)}`);
   console.info(`Archive Directory:     ${archiveDir}`);
   console.info(`Timestamp Target:      ${timestamp || "[Latest Available]"}`);
@@ -329,7 +404,7 @@ export async function runMigrationRestore(
   // --------------------------------------------------------------------------
   console.info("\n[Safety Phase 2] Validating archive files, SHA-256 checksums, and gzip integrity...");
   const archivePlan: Array<{
-    collection: MigrationCollectionName;
+    collection: BackupCollectionName;
     archiveFile: string;
     checksumFile: string;
     indexFile?: string;
@@ -337,7 +412,7 @@ export async function runMigrationRestore(
     sha256: string;
   }> = [];
 
-  for (const collName of MIGRATION_COLLECTIONS) {
+  for (const collName of targetCollections) {
     const { archiveFile, checksumFile, indexFile } = findArchiveFiles(
       archiveDir,
       collName,
@@ -357,6 +432,24 @@ export async function runMigrationRestore(
     const { docCount } = await verifyGzipArchiveIntegrity(archiveFile);
     console.info(`    ✓ Gzip archive decompressed successfully (${docCount.toLocaleString()} documents).`);
 
+    // Cross-verify optional recovery metadata inside .indexes.json if populated
+    if (indexFile && fs.existsSync(indexFile)) {
+      const indexMeta = JSON.parse(fs.readFileSync(indexFile, "utf8")) as Record<string, unknown>;
+      if (indexMeta.archiveSha256 && indexMeta.archiveSha256 !== sha256) {
+        throw new Error(
+          `[METADATA MISMATCH ERROR] Recovery metadata SHA-256 mismatch in '${indexFile}': expected '${sha256}', found '${String(indexMeta.archiveSha256)}'.`,
+        );
+      }
+      if (
+        typeof indexMeta.documentCount === "number" &&
+        indexMeta.documentCount !== docCount
+      ) {
+        throw new Error(
+          `[METADATA MISMATCH ERROR] Recovery metadata documentCount mismatch in '${indexFile}': expected ${docCount}, found ${indexMeta.documentCount}.`,
+        );
+      }
+    }
+
     archivePlan.push({
       collection: collName,
       archiveFile,
@@ -365,6 +458,38 @@ export async function runMigrationRestore(
       expectedDocCount: docCount,
       sha256,
     });
+  }
+
+  // Validate recovery manifest if present for explicit timestamp/scope
+  if (timestamp) {
+    const manifestCandidate = path.join(
+      archiveDir,
+      `backup_manifest_${resolvedScope}_${timestamp}${tag ? `_${tag}` : ""}.json`,
+    );
+    if (fs.existsSync(manifestCandidate)) {
+      const manifest = JSON.parse(fs.readFileSync(manifestCandidate, "utf8")) as {
+        collections?: Array<{ sourceCollection?: string; archiveSha256?: string; documentCount?: number }>;
+      };
+      for (const planItem of archivePlan) {
+        const entry = manifest.collections?.find((c) => c.sourceCollection === planItem.collection);
+        if (!entry) {
+          throw new Error(
+            `[MANIFEST ERROR] Recovery manifest '${manifestCandidate}' is missing expected collection '${planItem.collection}'.`,
+          );
+        }
+        if (entry.archiveSha256 && entry.archiveSha256 !== planItem.sha256) {
+          throw new Error(
+            `[MANIFEST ERROR] Manifest SHA-256 mismatch for '${planItem.collection}'.`,
+          );
+        }
+        if (typeof entry.documentCount === "number" && entry.documentCount !== planItem.expectedDocCount) {
+          throw new Error(
+            `[MANIFEST ERROR] Manifest documentCount mismatch for '${planItem.collection}'.`,
+          );
+        }
+      }
+      console.info(`  ✓ Recovery manifest verified: ${path.basename(manifestCandidate)}`);
+    }
   }
 
   if (isDryRun) {
@@ -402,7 +527,7 @@ export async function runMigrationRestore(
   const existingCollections = await db.listCollections().toArray();
   const existingNames = new Set<string>(existingCollections.map((c: any) => String(c.name)));
 
-  const targetCollisions = MIGRATION_COLLECTIONS.filter((name) => existingNames.has(name));
+  const targetCollisions = targetCollections.filter((name) => existingNames.has(name));
   if (targetCollisions.length > 0) {
     if (!cleanTestCollections) {
       throw new Error(
@@ -484,8 +609,9 @@ export async function runMigrationRestore(
 
         for (const idx of expectedIndexes) {
           if (idx.name === "_id_") continue;
+          const indexKey = resolveCreateIndexKeySpec(idx);
           const options = extractSupportedIndexOptions(idx);
-          await targetCol.createIndex(idx.key, options);
+          await targetCol.createIndex(indexKey, options);
         }
       } else {
         console.warn(`  [WARNING] Index metadata file not found for '${collName}'. Only _id_ index present.`);
@@ -512,22 +638,34 @@ export async function runMigrationRestore(
         console.info(`  ✓ Representative record verified: ${repDoc[repConfig.expectedField]}`);
       }
 
-      // Execute relevant domain queries against restored collection
+      // Execute relevant domain queries against restored collection (supporting both prod & staging / Stage 0 & Stage 3)
       console.info(`  Executing operational index queries against '${collName}'...`);
       let queriesVerified = false;
-      if (collName === "drugs") {
-        const query1 = await targetCol.findOne({ rxNormCui: "198211" });
-        const query2 = await targetCol.findOne({ normalizedName: "simvastatin" });
+      if (collName === "drugs" || collName === "drugs_staging") {
+        const query1 = await targetCol.findOne({
+          $or: [{ rxNormCui: "198211" }, { rxNormCui: "12323821" }, { rxAui: "12323821" }],
+        });
+        const query2 = await targetCol.findOne({ normalizedName: /^simvastatin/i });
         queriesVerified = Boolean(query1 && query2);
-      } else if (collName === "rxnormingredients") {
-        const query1 = await targetCol.findOne({ rxNormCui: "36567" });
+      } else if (collName === "rxnormingredients" || collName === "rxnormingredients_staging") {
+        const query1 = await targetCol.findOne({
+          $or: [{ rxNormCui: "36567" }, { rxNormCui: "12250576" }, { rxAui: "12250576" }],
+        });
         const query2 = await targetCol.findOne({ ingredientName: /simvastatin/i });
         queriesVerified = Boolean(query1 && query2);
-      } else if (collName === "rxnormdrugingredients") {
-        const query1 = await targetCol.findOne({ drugRxNormCui: "198211", ingredientRxNormCui: "36567" });
+      } else if (collName === "rxnormdrugingredients" || collName === "rxnormdrugingredients_staging") {
+        const query1 = await targetCol.findOne({
+          $or: [
+            { drugRxNormCui: "198211", ingredientRxNormCui: "36567" },
+            { drugRxNormCui: "12323821", ingredientRxNormCui: "12250576" },
+            { drugRxAui: "12323821" },
+          ],
+        });
         queriesVerified = Boolean(query1);
-      } else if (collName === "dailymedevidence") {
-        const query1 = await targetCol.findOne({ ingredientRxNormCui: "36567" });
+      } else if (collName === "dailymedevidence" || collName === "dailymedevidence_staging") {
+        const query1 = await targetCol.findOne({
+          $or: [{ ingredientRxNormCui: "36567" }, { ingredientRxNormCui: "12250576" }],
+        });
         queriesVerified = Boolean(query1);
       }
       console.info(`  ✓ Operational queries passed: ${queriesVerified ? "VERIFIED" : "NO MATCH"}`);

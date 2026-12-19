@@ -20,6 +20,22 @@ const sourceMetadataSchema = new Schema(
   { _id: false },
 );
 
+const brandProductSchema = new Schema(
+  {
+    brandName: { type: String, required: true, trim: true },
+    normalizedBrandName: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+    },
+    sbdRxNormCui: { type: String, required: true, trim: true },
+    sbdRxAui: { type: String, trim: true },
+    displayName: { type: String, required: true, trim: true },
+  },
+  { _id: false },
+);
+
 const drugSchema = new Schema(
   {
     displayName: { type: String, required: true, trim: true },
@@ -31,6 +47,7 @@ const drugSchema = new Schema(
     },
     genericName: { type: String, trim: true },
     brandNames: { type: [String], default: [] },
+    brandProducts: { type: [brandProductSchema], default: [] },
     synonyms: { type: [String], default: [] },
     rxNormCui: { type: String, trim: true },
     rxAui: { type: String, trim: true },
@@ -69,6 +86,9 @@ const drugSchema = new Schema(
 drugSchema.index({ rxNormCui: 1 }, { unique: true, sparse: true });
 drugSchema.index({ rxAui: 1 }, { sparse: true });
 drugSchema.index({ normalizedName: 1 });
+drugSchema.index({ brandNames: 1 });
+drugSchema.index({ "brandProducts.normalizedBrandName": 1 });
+drugSchema.index({ "brandProducts.sbdRxNormCui": 1 }, { sparse: true });
 drugSchema.index({
   displayName: "text",
   genericName: "text",

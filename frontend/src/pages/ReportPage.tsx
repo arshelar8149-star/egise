@@ -1,3 +1,4 @@
+import { consolidateSources, normalizeSourceKey } from "../lib/evidenceSources";
 import { findPairResultForPair, generateUniquePairs, getRiskLevel } from "../lib/utils";
 import { VIEW_ROUTES } from "../lib/navigation";
 import type { ActiveView, Medication, PairResult } from "../types";
@@ -7,6 +8,7 @@ type ReportPageProps = {
   selectedMedications: Medication[];
   pairResults: PairResult[];
   twosidesCount: number;
+  hasAnalyzed: boolean;
   onNavigate: (view: ActiveView) => void;
 };
 
@@ -14,9 +16,10 @@ export default function ReportPage({
   selectedMedications,
   pairResults,
   twosidesCount,
+  hasAnalyzed,
   onNavigate,
 }: ReportPageProps) {
-  const hasData = selectedMedications.length >= 2;
+  const hasData = hasAnalyzed && selectedMedications.length >= 2;
   const count = selectedMedications.length;
   const pairs = generateUniquePairs(selectedMedications);
   const pairCount = pairs.length;
@@ -24,6 +27,28 @@ export default function ReportPage({
   const ddinterPairs = pairResults.filter((p) => Boolean(p.ddinterInteraction));
   const majorCount = ddinterPairs.filter((p) => p.ddinterInteraction?.level === "Major").length;
   const moderateCount = ddinterPairs.filter((p) => p.ddinterInteraction?.level === "Moderate").length;
+
+  const consolidatedReportSources = (() => {
+    const byKey = new Map<string, { sourceName: string; sourceVersion?: string; sourceUrl?: string }>();
+    for (const pr of pairResults) {
+      for (const src of consolidateSources({
+        ddinter: pr.ddinterInteraction,
+        twosides: pr.interaction,
+        clinicalSource: pr.clinicalExplanation?.clinicalSource,
+        structuredAnswers: pr.clinicalExplanation?.answers,
+      })) {
+        const key = normalizeSourceKey(src.sourceName, src.sourceUrl, undefined);
+        if (!byKey.has(key)) {
+          byKey.set(key, {
+            sourceName: src.sourceName,
+            sourceVersion: src.sourceVersion,
+            sourceUrl: src.sourceUrl,
+          });
+        }
+      }
+    }
+    return [...byKey.values()];
+  })();
 
   function handlePrint() {
     window.print();
@@ -215,7 +240,7 @@ export default function ReportPage({
                       <span className="font-bold text-orange-400 print:text-orange-700">DDInter Clinical Evidence</span>
                       {ddinter ? (
                         <p className="mt-1 text-[var(--egise-text-secondary)] print:text-slate-800">
-                          Identified interaction between {ddinter.drugA} and {ddinter.drugB} ({ddinter.level}). Source: {ddinter.sourceName}.
+                          Identified interaction between {ddinter.drugA} and {ddinter.drugB} ({ddinter.level}).
                         </p>
                       ) : (
                         <p className="mt-1 italic text-[var(--egise-text-muted)]">No supported interaction record found in DDInter.</p>
@@ -249,7 +274,25 @@ export default function ReportPage({
           </div>
         </div>
 
-        {/* Section 4: Institutional Disclaimer */}
+        {/* Section 4: Consolidated Evidence & Sources */}
+        {consolidatedReportSources.length > 0 && (
+          <div className="space-y-3 border-t border-[var(--egise-border)] pt-6 print:border-slate-300">
+            <h3 className="text-sm font-semibold text-[var(--egise-text)] print:text-black">
+              Evidence &amp; Sources
+            </h3>
+            <ul className="space-y-1.5 text-xs text-[var(--egise-text-secondary)] print:text-slate-700">
+              {consolidatedReportSources.map((src) => (
+                <li key={`${src.sourceName}-${src.sourceUrl ?? ""}`}>
+                  <strong className="text-[var(--egise-text)] print:text-black">{src.sourceName}</strong>
+                  {src.sourceVersion ? ` (${src.sourceVersion})` : ""}
+                  {src.sourceUrl ? ` — ${src.sourceUrl}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Section 5: Institutional Disclaimer */}
         <div className="border-t border-[var(--egise-border)] pt-6 text-xs leading-relaxed text-[var(--egise-text-secondary)] print:border-slate-300 print:text-slate-600">
           <p>
             <strong className="text-[var(--egise-text)] print:text-black">Important:</strong>{" "}

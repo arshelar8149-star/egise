@@ -1,18 +1,25 @@
 import csv
 import json
+import os
 from collections import defaultdict
 from pathlib import Path
 
 
-RXNORM_DIR = Path(
-    r"C:\Users\arshe\Downloads\RxNorm_full_prescribe_08032026\rrf"
-)
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RXNORM_DIR = REPO_ROOT.parent / "EGISE-Reference" / "rrf"
+RXNORM_DIR = Path(os.environ.get("RXNORM_RRF_DIR") or DEFAULT_RXNORM_DIR)
 
 CONSO_FILE = RXNORM_DIR / "RXNCONSO.RRF"
 REL_FILE = RXNORM_DIR / "RXNREL.RRF"
 
+DEFAULT_OUTPUT_FILE = (
+    REPO_ROOT
+    / "backend"
+    / "data"
+    / "rxnorm_complete_scd_to_ingredient_mapping.json"
+)
 OUTPUT_FILE = Path(
-    r"C:\Users\arshe\Downloads\TWOSIDES\rxnorm_complete_scd_to_ingredient_mapping.json"
+    os.environ.get("RXNORM_SCD_MAPPING_OUTPUT") or DEFAULT_OUTPUT_FILE
 )
 
 

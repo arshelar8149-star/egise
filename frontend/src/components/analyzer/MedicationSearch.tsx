@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { searchDrugs } from "../../api/client";
 import DosageFormVisual from "../common/DosageFormVisual";
 import { parseRxNormConcept } from "../../lib/rxNormParser";
+import {
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../../lib/utils";
 import type { DrugSearchResult, Medication } from "../../types";
 
 type MedicationSearchProps = {
@@ -23,7 +28,9 @@ export default function MedicationSearch({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
-  const selectedCuis = new Set(selectedMedications.map((m) => m.rxNormCui));
+  const selectedKeys = new Set(
+    selectedMedications.map((m) => getMedicationSelectionKey(m)),
+  );
 
   // Reset highlighted option when results change or dropdown closes
   useEffect(() => {
@@ -106,17 +113,35 @@ export default function MedicationSearch({
   }, []);
 
   function handleSelect(item: DrugSearchResult) {
-    if (selectedCuis.has(item.rxNormCui)) {
+    const selectionKey = getMedicationSelectionKey(item);
+    if (selectedKeys.has(selectionKey)) {
       return;
     }
 
-    const parsed = parseRxNormConcept(item.displayName);
+    const cleanGenericProductName = getCleanGenericProductName(item.displayName);
+    const parsed = parseRxNormConcept(cleanGenericProductName);
+    const brandState = getBrandDisplayState(item);
 
     onSelectMedication({
-      name: item.displayName,
+      name: cleanGenericProductName,
       genericName: item.genericName,
-      classification: "RxNorm Clinical Drug",
+      classification:
+        item.conceptType === "SBD" || brandState.isIdentified
+          ? "RxNorm Branded Drug"
+          : "RxNorm Clinical Drug",
       rxNormCui: item.rxNormCui,
+      rxAui: item.rxAui,
+      canonicalRxNormCui: item.canonicalRxNormCui,
+      identifierNamespace: item.identifierNamespace,
+      identifierSource: item.identifierSource ?? "rxnorm_catalog",
+      conceptType: item.conceptType ?? (brandState.isIdentified ? "SBD" : "SCD"),
+      selectedBrand: brandState.brandName,
+      brandNames: item.brandNames,
+      sbdRxNormCui: item.sbdRxNormCui,
+      sbdRxAui: item.sbdRxAui,
+      scdRxNormCui: item.scdRxNormCui,
+      scdStorageRxNormCui: item.scdStorageRxNormCui,
+      selectionKey,
       dosageForm: item.dosageForm || parsed.dosageForm,
       dosageFormCategory: item.dosageFormCategory || parsed.dosageFormCategory,
       route: item.route || parsed.route,
@@ -210,7 +235,7 @@ export default function MedicationSearch({
   const isListboxVisible = isDropdownVisible && results.length > 0;
   const activeOptionId =
     isListboxVisible && highlightedIndex >= 0 && results[highlightedIndex]
-      ? `medication-option-${results[highlightedIndex].rxNormCui}`
+      ? `medication-option-${encodeURIComponent(getMedicationSelectionKey(results[highlightedIndex]))}`
       : undefined;
 
   return (
@@ -324,13 +349,22 @@ export default function MedicationSearch({
             </div>
 
             {results.map((drug, index) => {
-              const isSelected = selectedCuis.has(drug.rxNormCui);
+              const selectionKey = getMedicationSelectionKey(drug);
+              const isSelected = selectedKeys.has(selectionKey);
               const isHighlighted = highlightedIndex === index;
+              const brandState = getBrandDisplayState(drug);
+              const genericProductName = getCleanGenericProductName(drug.displayName);
+              const extraBrands =
+                !brandState.isIdentified &&
+                Array.isArray(drug.brandNames) &&
+                drug.brandNames.length > 0
+                  ? drug.brandNames.slice(0, 3)
+                  : [];
 
               return (
                 <div
-                  key={drug.rxNormCui}
-                  id={`medication-option-${drug.rxNormCui}`}
+                  key={selectionKey}
+                  id={`medication-option-${encodeURIComponent(selectionKey)}`}
                   role="option"
                   aria-selected={isHighlighted}
                   aria-disabled={isSelected}
@@ -355,10 +389,22 @@ export default function MedicationSearch({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <span className="text-sm font-semibold text-[var(--egise-text)] break-words sm:truncate">
-                          {drug.displayName}
-                        </span>
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                        {brandState.isIdentified ? (
+                          <span className="inline-flex items-center rounded-md border border-[var(--egise-primary)]/25 bg-[var(--egise-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--egise-primary)]">
+                            Brand: {brandState.label}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">
+                            {brandState.label}
+                          </span>
+                        )}
+
+                        {drug.conceptType === "SBD" && (
+                          <span className="inline-flex items-center rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300">
+                            Branded Product
+                          </span>
+                        )}
 
                         {isSelected && (
                           <span className="shrink-0 rounded-md bg-[var(--egise-primary-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--egise-primary)] ring-1 ring-[var(--egise-primary)]/20">
@@ -367,9 +413,22 @@ export default function MedicationSearch({
                         )}
                       </div>
 
+                      <div className="text-sm font-semibold text-[var(--egise-text)] break-words">
+                        {genericProductName}
+                      </div>
+
                       {drug.genericName && (
                         <p className="mt-0.5 text-xs text-[var(--egise-text-secondary)] break-words">
-                          Generic: {drug.genericName}
+                          Active ingredient(s): {drug.genericName}
+                        </p>
+                      )}
+
+                      {extraBrands.length > 0 && (
+                        <p className="mt-0.5 text-[11px] text-[var(--egise-text-muted)] break-words">
+                          Associated brands: {extraBrands.join(", ")}
+                          {drug.brandNames && drug.brandNames.length > 3
+                            ? ` (+${drug.brandNames.length - 3} more)`
+                            : ""}
                         </p>
                       )}
                     </div>
@@ -377,7 +436,7 @@ export default function MedicationSearch({
 
                   <div className="flex items-center justify-end pl-10 sm:pl-0 sm:shrink-0 sm:text-right">
                     <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 font-mono text-xs text-[var(--egise-primary)]">
-                      CUI: {drug.rxNormCui}
+                      {drug.conceptType === "SBD" ? "SBD" : "CUI"}: {drug.rxNormCui}
                     </span>
                   </div>
                 </div>

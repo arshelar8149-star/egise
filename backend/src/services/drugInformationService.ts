@@ -1,7 +1,25 @@
-import { DrugModel, type Drug } from "../models/drug.js";
-import { RxNormDrugIngredientModel } from "../models/rxNormDrugIngredient.js";
-import { RxNormIngredientModel } from "../models/rxNormIngredient.js";
+import { type Drug } from "../models/drug.js";
 import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
+import {
+  ALLOWED_CLASS_RELAS,
+  ALLOWED_CLASS_SOURCES,
+  ALLOWED_CLASS_TYPES,
+  FORBIDDEN_CLASS_SOURCES,
+  getActiveDrugClassificationModel,
+  NLM_ATTRIBUTION_TEXT,
+  type DrugClassSourceName,
+  type DrugClassType,
+} from "../models/drugClassification.js";
+import {
+  buildDailyMedCandidateKeys,
+  createMongooseRxNormStoreAdapter,
+  matchDailyMedRecordToIngredient,
+  resolveDrugIdentifiersBatch,
+  type DatabaseIdentifierStage,
+  type IdentifierNamespace,
+  type IdentifierSource,
+  type RxNormResolutionOptions,
+} from "./rxNormResolutionService.js";
 
 export type EvidenceSourceReference = {
   labelTitle?: string;
@@ -15,6 +33,13 @@ export type DrugClassificationItem = {
   system: string;
   code?: string;
   sourceUrl?: string;
+  classType?: DrugClassType;
+  sourceName?: string;
+  rela?: string;
+  ingredientRxNormCui?: string;
+  ingredientName?: string;
+  sourceVersion?: string;
+  attribution?: string;
 };
 
 export type DrugEvidenceSection = {
@@ -36,6 +61,9 @@ export type DrugEvidenceSection = {
 export type ResolvedIngredient = {
   rxNormCui: string;
   ingredientName: string;
+  rxAui?: string;
+  canonicalResolved?: boolean;
+  resolutionNamespace?: "rxcui" | "rxaui";
 };
 
 const KNOWN_ORGAN_CLASSES = [
@@ -302,69 +330,106 @@ export function extractPrecautionBullets(rawText: string): string[] {
 
 /**
  * Resolves a clinical drug concept to all constituent active ingredients
- * using verified RxNorm relationship and containment models.
- * Supports single-ingredient and combination products.
+ * using provenance-aware RxNorm resolution supporting Stage 0 and Stage 3 schemas.
+ * Never guesses across colliding RxNorm CUI / RxAUI namespaces when provenance is absent.
  */
-export async function resolveDrugIngredients(medication: {
-  rxNormCui?: string | null;
-  rxAui?: string | null;
-}): Promise<ResolvedIngredient[]> {
-  const candidateCuis = [medication.rxNormCui, medication.rxAui]
-    .map((c) => String(c ?? "").trim())
-    .filter(Boolean);
+export async function resolveDrugIngredients(
+  medication: {
+    rxNormCui?: string | null;
+    rxAui?: string | null;
+    identifierNamespace?: IdentifierNamespace | null;
+    source?: IdentifierSource;
+    expectedName?: string | null;
+  },
+  options: RxNormResolutionOptions = {},
+): Promise<ResolvedIngredient[]> {
+  const cuiValue = String(medication.rxNormCui ?? "").trim();
+  const auiValue = String(medication.rxAui ?? "").trim();
+  const expectedName = String(medication.expectedName ?? "").trim() || undefined;
 
-  if (candidateCuis.length === 0) {
+  // Preserve strict provenance when the caller already distinguishes rxNormCui vs rxAui.
+  if (cuiValue && auiValue) {
+    const cuiRes = await resolveDrugIdentifiersBatch(
+      [
+        {
+          identifier: cuiValue,
+          namespace: medication.identifierNamespace ?? "rxcui",
+          source: medication.source ?? "rxnorm_cui_explicit",
+          expectedName,
+        },
+      ],
+      options,
+    );
+    if (cuiRes.entries[0]?.ingredients.length > 0) {
+      return cuiRes.entries[0].ingredients.map((i) => ({
+        rxNormCui: i.rxNormCui,
+        ingredientName: i.ingredientName,
+        rxAui: i.rxAui,
+        canonicalResolved: i.canonicalResolved,
+        resolutionNamespace: i.resolutionNamespace,
+      }));
+    }
+
+    const auiRes = await resolveDrugIdentifiersBatch(
+      [
+        {
+          identifier: auiValue,
+          namespace: "rxaui",
+          source: medication.source ?? "rxnorm_aui_explicit",
+          expectedName,
+        },
+      ],
+      options,
+    );
+    return (auiRes.entries[0]?.ingredients ?? []).map((i) => ({
+      rxNormCui: i.rxNormCui,
+      ingredientName: i.ingredientName,
+      rxAui: i.rxAui,
+      canonicalResolved: i.canonicalResolved,
+      resolutionNamespace: i.resolutionNamespace,
+    }));
+  }
+
+  const singleId = cuiValue || auiValue;
+  if (!singleId) {
     return [];
   }
 
-  // 1. Check verified RxNorm drug-to-ingredient mapping bridge
-  const mappings = await RxNormDrugIngredientModel.find({
-    drugRxNormCui: { $in: candidateCuis },
-    isActive: true,
-  })
-    .select("ingredientRxNormCui ingredientName")
-    .lean();
+  const inferredNamespace: IdentifierNamespace =
+    medication.identifierNamespace ??
+    (!cuiValue && auiValue ? "rxaui" : "unknown");
 
-  const results: ResolvedIngredient[] = [];
-  const seenCuis = new Set<string>();
+  const resolved = await resolveDrugIdentifiersBatch(
+    [
+      {
+        identifier: singleId,
+        namespace: inferredNamespace,
+        source:
+          medication.source ??
+          (inferredNamespace === "rxaui" ? "rxnorm_aui_explicit" : "api_request"),
+        expectedName,
+      },
+    ],
+    options,
+  );
 
-  for (const mapping of mappings) {
-    if (mapping.ingredientRxNormCui && !seenCuis.has(mapping.ingredientRxNormCui)) {
-      seenCuis.add(mapping.ingredientRxNormCui);
-      results.push({
-        rxNormCui: mapping.ingredientRxNormCui,
-        ingredientName: mapping.ingredientName || mapping.ingredientRxNormCui,
-      });
-    }
+  const entry = resolved.entries[0];
+  if (!entry || entry.status === "ambiguous_namespace_collision") {
+    return [];
   }
 
-  if (results.length > 0) {
-    return results;
-  }
-
-  // 2. Fallback: check if the identifier is already an active ingredient concept
-  const directIngredients = await RxNormIngredientModel.find({
-    rxNormCui: { $in: candidateCuis },
-    isActive: true,
-  })
-    .select("rxNormCui ingredientName")
-    .lean();
-
-  for (const ing of directIngredients) {
-    if (ing.rxNormCui && !seenCuis.has(ing.rxNormCui)) {
-      seenCuis.add(ing.rxNormCui);
-      results.push({
-        rxNormCui: ing.rxNormCui,
-        ingredientName: ing.ingredientName || ing.rxNormCui,
-      });
-    }
-  }
-
-  return results;
+  return entry.ingredients.map((i) => ({
+    rxNormCui: i.rxNormCui,
+    ingredientName: i.ingredientName,
+    rxAui: i.rxAui,
+    canonicalResolved: i.canonicalResolved,
+    resolutionNamespace: i.resolutionNamespace,
+  }));
 }
 
 /**
  * Retrieves, cleans, and deduplicates cached DailyMed SPL evidence for given ingredients.
+ * - Preserves compatibility with both Stage 0 (174 RxAUI-keyed records) and Stage 3 (canonical RxCUI records).
  * - Groups equivalent boxed warnings per ingredient and displays each once.
  * - Deduplicates Section 5 subsections while preserving distinct medical warnings.
  * - Formats Section 6 adverse reactions into concise, understandable bullet points.
@@ -372,6 +437,7 @@ export async function resolveDrugIngredients(medication: {
  */
 export async function extractDailyMedEvidenceForIngredients(
   ingredients: ResolvedIngredient[],
+  options: { stageOverride?: DatabaseIdentifierStage } = {},
 ): Promise<{
   sideEffects: DrugEvidenceSection[];
   precautions: DrugEvidenceSection[];
@@ -380,10 +446,17 @@ export async function extractDailyMedEvidenceForIngredients(
     return { sideEffects: [], precautions: [] };
   }
 
-  const ingredientCuis = ingredients.map((i) => i.rxNormCui);
+  const { queryKeys, cuiToExpectedAuis } = buildDailyMedCandidateKeys(ingredients);
+  if (queryKeys.length === 0) {
+    return { sideEffects: [], precautions: [] };
+  }
+
+  const databaseStage =
+    options.stageOverride ??
+    (await createMongooseRxNormStoreAdapter().detectStage());
 
   const records = await DailyMedEvidenceModel.find({
-    ingredientRxNormCui: { $in: ingredientCuis },
+    ingredientRxNormCui: { $in: queryKeys },
   })
     .select("ingredientRxNormCui ingredientName labelTitle setId publishedDate sections source")
     .lean();
@@ -398,14 +471,26 @@ export async function extractDailyMedEvidenceForIngredients(
   // Process each constituent active ingredient separately (never mix ingredients)
   for (const ing of ingredients) {
     const ingCui = ing.rxNormCui;
-    const ingRecords = records.filter((r) => r.ingredientRxNormCui === ingCui);
+    const rawMatches = records.filter((r) =>
+      matchDailyMedRecordToIngredient(r, ing, cuiToExpectedAuis, databaseStage),
+    );
+    // Deduplicate by setId, preferring canonical ingredientRxNormCui records if both exist
+    const dedupBySetId = new Map<string, (typeof rawMatches)[number]>();
+    for (const rec of rawMatches) {
+      const setKey = String(rec.setId ?? rec._id);
+      const existing = dedupBySetId.get(setKey);
+      if (!existing || rec.ingredientRxNormCui === ingCui) {
+        dedupBySetId.set(setKey, rec);
+      }
+    }
+    const ingRecords = [...dedupBySetId.values()];
 
     const ingBoxedWarnings: DrugEvidenceSection[] = [];
     const ingSection5Precautions: DrugEvidenceSection[] = [];
     const ingSideEffects: DrugEvidenceSection[] = [];
 
     for (const record of ingRecords) {
-      const ingredientCui = record.ingredientRxNormCui;
+      const ingredientCui = ingCui;
       const ingredientName = record.ingredientName || ing.ingredientName;
       const labelTitle = record.labelTitle;
       const setId = record.setId;
@@ -617,8 +702,24 @@ export async function extractDailyMedEvidenceForIngredients(
   return { sideEffects, precautions };
 }
 
+const FORBIDDEN_CLASS_SOURCES_SET = new Set<string>(FORBIDDEN_CLASS_SOURCES);
+const FORBIDDEN_CLASS_SYSTEM_PATTERN = /\b(?:snomed|who\s*atc|atc(?:\s*1-4)?|icd-?\d+)\b/i;
+
+function isAllowedLegacyClassificationEntry(record: Record<string, unknown>, className: string, system: string): boolean {
+  if (!className || /^unknown\b/i.test(className)) return false;
+  const sourceName = String(record.sourceName ?? record.source ?? "").trim().toUpperCase();
+  if (sourceName && FORBIDDEN_CLASS_SOURCES_SET.has(sourceName)) return false;
+  if (system && FORBIDDEN_CLASS_SYSTEM_PATTERN.test(system)) return false;
+  const classType = String(record.classType ?? "").trim().toUpperCase();
+  if (classType === "DISEASE" || classType === "CHEM") return false;
+  const rela = String(record.rela ?? "").trim().toLowerCase();
+  if (rela.startsWith("ci_")) return false;
+  return true;
+}
+
 /**
  * Normalizes drug classification data from document fields without inferring or guessing.
+ * Enforces forbidden-source, contraindication-relation, and placeholder filtering.
  */
 export function extractDrugClassifications(
   medication: Record<string, unknown>,
@@ -634,13 +735,18 @@ export function extractDrugClassifications(
         const system = String(record.system ?? record.classificationSystem ?? "").trim();
         const code = record.code ? String(record.code).trim() : undefined;
         const sourceUrl = record.sourceUrl ? String(record.sourceUrl).trim() : undefined;
+        const attribution =
+          typeof record.attribution === "string" && record.attribution.trim()
+            ? record.attribution.trim()
+            : NLM_ATTRIBUTION_TEXT;
 
-        if (className) {
+        if (isAllowedLegacyClassificationEntry(record, className, system)) {
           result.push({
             className,
             system: system || "Verified Classification",
             code,
             sourceUrl,
+            attribution,
           });
         }
       }
@@ -652,10 +758,11 @@ export function extractDrugClassifications(
     const raw = medication.classification;
     const list = Array.isArray(raw) ? raw : [raw];
     for (const entry of list) {
-      if (typeof entry === "string" && entry.trim()) {
+      if (typeof entry === "string" && entry.trim() && !/^unknown\b/i.test(entry.trim())) {
         result.push({
           className: entry.trim(),
           system: "Indexed Classification",
+          attribution: NLM_ATTRIBUTION_TEXT,
         });
       } else if (entry && typeof entry === "object") {
         const record = entry as Record<string, unknown>;
@@ -663,12 +770,212 @@ export function extractDrugClassifications(
         const system = String(record.system ?? record.classificationSystem ?? "Indexed Classification").trim();
         const code = record.code ? String(record.code).trim() : undefined;
         const sourceUrl = record.sourceUrl ? String(record.sourceUrl).trim() : undefined;
-        if (className) {
-          result.push({ className, system, code, sourceUrl });
+        const attribution =
+          typeof record.attribution === "string" && record.attribution.trim()
+            ? record.attribution.trim()
+            : NLM_ATTRIBUTION_TEXT;
+        if (isAllowedLegacyClassificationEntry(record, className, system)) {
+          result.push({ className, system, code, sourceUrl, attribution });
         }
       }
     }
   }
 
   return result;
+}
+
+const CLASS_TYPE_PRIORITY: Record<string, number> = {
+  EPC: 0,
+  VA: 1,
+  MOA: 2,
+  PE: 3,
+};
+
+const CLASS_SOURCE_PRIORITY: Record<string, number> = {
+  FDASPL: 0,
+  DAILYMED: 1,
+  FMTSME: 2,
+  MEDRT: 3,
+  VA: 4,
+};
+
+const CLASS_SYSTEM_LABELS: Record<DrugClassType, string> = {
+  EPC: "FDA EPC",
+  VA: "VA Class",
+  MOA: "Mechanism of Action",
+  PE: "Physiologic Effect",
+};
+
+const ALLOWED_CLASS_TYPES_SET = new Set<string>(ALLOWED_CLASS_TYPES);
+const ALLOWED_CLASS_SOURCES_SET = new Set<string>(ALLOWED_CLASS_SOURCES);
+const ALLOWED_CLASS_RELAS_SET = new Set<string>(ALLOWED_CLASS_RELAS);
+
+export type RawDrugClassificationRow = {
+  ingredientRxNormCui?: string;
+  ingredientName?: string;
+  classCode?: string;
+  className?: string;
+  classType?: string;
+  sourceName?: string;
+  rela?: string;
+  sourceVersion?: string;
+  sourceUrl?: string;
+  attribution?: string;
+  isActive?: boolean;
+};
+
+/**
+ * Pure transformer that filters, deduplicates, and prioritizes verified drug
+ * classification rows from `drugclassifications_staging`:
+ * - Priority: EPC -> VA -> MOA -> PE
+ * - Excludes placeholder "Unknown ..." names, DISEASE/CHEM, ci_* relations,
+ *   and any unapproved source (SNOMEDCT, ATC, ATCPROD, etc.).
+ * - Deduplicates identical (ingredientRxNormCui, classType, classCode) tuples,
+ *   preferring FDASPL > DAILYMED > FMTSME > MEDRT > VA and has_vaclass > has_vaclass_extended.
+ */
+export function normalizeAndPrioritizeDrugClassifications(
+  rows: RawDrugClassificationRow[],
+  ingredientOrder: ResolvedIngredient[] = [],
+): DrugClassificationItem[] {
+  const ingOrderIndex = new Map<string, number>();
+  const ingNameFallback = new Map<string, string>();
+  ingredientOrder.forEach((ing, idx) => {
+    const cui = String(ing.rxNormCui ?? "").trim();
+    if (cui && !ingOrderIndex.has(cui)) {
+      ingOrderIndex.set(cui, idx);
+      ingNameFallback.set(cui, ing.ingredientName);
+    }
+  });
+
+  const bestByKey = new Map<
+    string,
+    {
+      item: DrugClassificationItem;
+      sourceRank: number;
+      relaRank: number;
+    }
+  >();
+
+  for (const row of rows) {
+    if (!row || row.isActive === false) continue;
+
+    const ingCui = String(row.ingredientRxNormCui ?? "").trim();
+    const classCode = String(row.classCode ?? "").trim();
+    const className = String(row.className ?? "").trim();
+    const classType = String(row.classType ?? "").trim().toUpperCase();
+    const sourceName = String(row.sourceName ?? "").trim().toUpperCase();
+    const rela = String(row.rela ?? "").trim();
+    const relaLower = rela.toLowerCase();
+
+    if (!ingCui || !classCode || !className) continue;
+    if (/^unknown\b/i.test(className)) continue;
+    if (!ALLOWED_CLASS_TYPES_SET.has(classType)) continue;
+    if (!ALLOWED_CLASS_SOURCES_SET.has(sourceName)) continue;
+    if (!ALLOWED_CLASS_RELAS_SET.has(relaLower)) continue;
+
+    const typedClass = classType as DrugClassType;
+    const dedupeKey = `${ingCui}|${typedClass}|${classCode}`;
+    const sourceRank = CLASS_SOURCE_PRIORITY[sourceName] ?? 99;
+    const relaRank = relaLower === "has_vaclass" ? 0 : 1;
+
+    const existing = bestByKey.get(dedupeKey);
+    if (
+      existing &&
+      (existing.sourceRank < sourceRank ||
+        (existing.sourceRank === sourceRank && existing.relaRank <= relaRank))
+    ) {
+      continue;
+    }
+
+    bestByKey.set(dedupeKey, {
+      sourceRank,
+      relaRank,
+      item: {
+        className,
+        system: CLASS_SYSTEM_LABELS[typedClass],
+        code: classCode,
+        sourceUrl: row.sourceUrl ? String(row.sourceUrl).trim() : undefined,
+        classType: typedClass,
+        sourceName: sourceName as DrugClassSourceName,
+        rela,
+        ingredientRxNormCui: ingCui,
+        ingredientName:
+          String(row.ingredientName ?? "").trim() ||
+          ingNameFallback.get(ingCui) ||
+          ingCui,
+        sourceVersion: row.sourceVersion
+          ? String(row.sourceVersion).trim()
+          : undefined,
+        attribution: row.attribution
+          ? String(row.attribution).trim()
+          : NLM_ATTRIBUTION_TEXT,
+      },
+    });
+  }
+
+  return [...bestByKey.values()]
+    .map((entry) => entry.item)
+    .sort((a, b) => {
+      const ingIdxA = ingOrderIndex.get(a.ingredientRxNormCui ?? "") ?? 999;
+      const ingIdxB = ingOrderIndex.get(b.ingredientRxNormCui ?? "") ?? 999;
+      if (ingIdxA !== ingIdxB) return ingIdxA - ingIdxB;
+
+      const typeRankA = CLASS_TYPE_PRIORITY[a.classType ?? ""] ?? 99;
+      const typeRankB = CLASS_TYPE_PRIORITY[b.classType ?? ""] ?? 99;
+      if (typeRankA !== typeRankB) return typeRankA - typeRankB;
+
+      return a.className.localeCompare(b.className);
+    });
+}
+
+/**
+ * Performs a read-only join from canonical RxNorm ingredient RxCUIs to
+ * `drugclassifications_staging`. Never writes to MongoDB and never joins
+ * unresolved legacy RxAUI identifiers.
+ */
+export async function fetchDrugClassificationsForIngredients(
+  ingredients: ResolvedIngredient[],
+  options: {
+    findDocsFn?: (ingredientCuis: string[]) => Promise<RawDrugClassificationRow[]>;
+  } = {},
+): Promise<DrugClassificationItem[]> {
+  if (!Array.isArray(ingredients) || ingredients.length === 0) {
+    return [];
+  }
+
+  // Only join canonical RxNorm ingredient RxCUIs (never legacy RxAUIs)
+  const canonicalIngredients = ingredients.filter((ing) => {
+    const cui = String(ing?.rxNormCui ?? "").trim();
+    return Boolean(cui && /^\d+$/.test(cui) && ing.canonicalResolved !== false);
+  });
+
+  if (canonicalIngredients.length === 0) {
+    return [];
+  }
+
+  const uniqueCuis = [...new Set(canonicalIngredients.map((i) => i.rxNormCui.trim()))];
+
+  let rows: RawDrugClassificationRow[];
+  if (options.findDocsFn) {
+    rows = await options.findDocsFn(uniqueCuis);
+  } else {
+    const activeModel = getActiveDrugClassificationModel();
+    if (activeModel.db?.readyState !== 1) {
+      return [];
+    }
+    rows = (await activeModel.find({
+      ingredientRxNormCui: { $in: uniqueCuis },
+      isActive: true,
+      classType: { $in: ALLOWED_CLASS_TYPES },
+      sourceName: { $in: ALLOWED_CLASS_SOURCES },
+      rela: { $in: [/^has_epc$/i, /^has_moa$/i, /^has_pe$/i, /^has_vaclass$/i, /^has_vaclass_extended$/i] },
+      className: { $not: /^unknown\b/i },
+    })
+      .select(
+        "ingredientRxNormCui ingredientName classCode className classType sourceName rela sourceVersion sourceUrl attribution isActive",
+      )
+      .lean()) as unknown as RawDrugClassificationRow[];
+  }
+
+  return normalizeAndPrioritizeDrugClassifications(rows, canonicalIngredients);
 }

@@ -26,6 +26,7 @@ const rxNormDrugIngredientSchema =
       drugRxAui: {
         type: String,
         trim: true,
+        index: true,
       },
       ingredientRxNormCui: {
         type: String,
@@ -35,6 +36,7 @@ const rxNormDrugIngredientSchema =
       ingredientRxAui: {
         type: String,
         trim: true,
+        index: true,
       },
       drugName: {
         type: String,
@@ -82,6 +84,9 @@ rxNormDrugIngredientSchema.index(
     unique: true,
   },
 );
+
+rxNormDrugIngredientSchema.index({ drugRxAui: 1, isActive: 1 });
+rxNormDrugIngredientSchema.index({ ingredientRxAui: 1, isActive: 1 });
 
 export const RxNormDrugIngredientModel =
   model<RxNormDrugIngredient>(

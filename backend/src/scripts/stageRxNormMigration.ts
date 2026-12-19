@@ -2,22 +2,160 @@ import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 import mongoose from "mongoose";
 import { connectToDatabase } from "../database.js";
+import {
+  RXNORM_SOURCE_NAME,
+  RXNORM_SOURCE_VERSION,
+  resolveRxNormRrfDir,
+} from "../services/rxNormRrfBrandService.js";
 
-const rxNormConsoPath = path.join(
-  process.env.USERPROFILE ?? "",
-  "Downloads",
-  "RxNorm_full_prescribe_08032026",
-  "rrf",
-  "RXNCONSO.RRF",
-);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const fallbackMappingPath = path.resolve(
-  process.cwd(),
-  "data",
-  "aui_to_cui.json",
+  __dirname,
+  "../../data/aui_to_cui.json",
 );
+
+export type StagingCollectionName =
+  | "drugs_staging"
+  | "rxnormingredients_staging"
+  | "rxnormdrugingredients_staging"
+  | "dailymedevidence_staging";
+
+export type StagingIndexSpec = {
+  name: string;
+  key: Record<string, 1 | "text">;
+  options?: {
+    unique?: boolean;
+    sparse?: boolean;
+  };
+  textFields?: string[];
+};
+
+/**
+ * Authoritative index specifications for Stage 3 staging collections, aligned
+ * with Mongoose models (drug.ts, rxNormIngredient.ts, rxNormDrugIngredient.ts,
+ * dailyMedEvidence.ts) so staging->production cutover never drops required indexes.
+ */
+export const STAGING_INDEX_SPECS: Record<StagingCollectionName, StagingIndexSpec[]> = {
+  drugs_staging: [
+    { name: "rxNormCui_1", key: { rxNormCui: 1 }, options: { unique: true, sparse: true } },
+    { name: "rxAui_1", key: { rxAui: 1 }, options: { sparse: true } },
+    { name: "normalizedName_1", key: { normalizedName: 1 } },
+    { name: "brandNames_1", key: { brandNames: 1 } },
+    { name: "brandProducts.normalizedBrandName_1", key: { "brandProducts.normalizedBrandName": 1 } },
+    { name: "brandProducts.sbdRxNormCui_1", key: { "brandProducts.sbdRxNormCui": 1 }, options: { sparse: true } },
+    {
+      name: "displayName_text_genericName_text_synonyms_text",
+      key: { displayName: "text", genericName: "text", synonyms: "text" },
+      textFields: ["displayName", "genericName", "synonyms"],
+    },
+    {
+      name: "sourceIdentifiers.sourceName_1_sourceIdentifiers.identifier_1",
+      key: { "sourceIdentifiers.sourceName": 1, "sourceIdentifiers.identifier": 1 },
+    },
+  ],
+  rxnormingredients_staging: [
+    { name: "rxNormCui_1", key: { rxNormCui: 1 }, options: { unique: true } },
+    // Match RxNormIngredientModel (rxNormIngredient.ts) & production: rxAui_1 is non-sparse
+    { name: "rxAui_1", key: { rxAui: 1 } },
+    { name: "ingredientName_1", key: { ingredientName: 1 } },
+    { name: "normalizedName_1", key: { normalizedName: 1 } },
+    { name: "isActive_1", key: { isActive: 1 } },
+  ],
+  rxnormdrugingredients_staging: [
+    { name: "drugRxNormCui_1", key: { drugRxNormCui: 1 } },
+    { name: "ingredientRxNormCui_1", key: { ingredientRxNormCui: 1 } },
+    { name: "drugRxAui_1", key: { drugRxAui: 1 } },
+    { name: "ingredientRxAui_1", key: { ingredientRxAui: 1 } },
+    { name: "drugRxAui_1_isActive_1", key: { drugRxAui: 1, isActive: 1 } },
+    { name: "ingredientRxAui_1_isActive_1", key: { ingredientRxAui: 1, isActive: 1 } },
+    { name: "isActive_1", key: { isActive: 1 } },
+    {
+      name: "drugRxNormCui_1_ingredientRxNormCui_1",
+      key: { drugRxNormCui: 1, ingredientRxNormCui: 1 },
+      options: { unique: true },
+    },
+  ],
+  dailymedevidence_staging: [
+    {
+      name: "ingredientRxNormCui_1_setId_1",
+      key: { ingredientRxNormCui: 1, setId: 1 },
+      options: { unique: true },
+    },
+  ],
+};
+
+function resolveEffectiveSourceVersion(): string {
+  return process.env.RXNORM_SOURCE_VERSION?.trim() || RXNORM_SOURCE_VERSION;
+}
+
+export function transformDrugForStaging(
+  drug: Record<string, unknown>,
+  canonicalCui: string,
+  rawAui: string,
+  sourceVersion = resolveEffectiveSourceVersion(),
+): Record<string, unknown> {
+  const existingIdentifiers = Array.isArray(drug.sourceIdentifiers)
+    ? (drug.sourceIdentifiers as Array<Record<string, unknown>>)
+    : [];
+  const updatedIdentifiers = [
+    ...existingIdentifiers.filter(
+      (id) => id?.sourceName !== RXNORM_SOURCE_NAME && id?.sourceName !== "RxNorm_RXAUI",
+    ),
+    {
+      sourceName: RXNORM_SOURCE_NAME,
+      identifier: canonicalCui,
+      sourceVersion,
+    },
+    {
+      sourceName: "RxNorm_RXAUI",
+      identifier: rawAui,
+      sourceVersion,
+    },
+  ];
+
+  const existingMetadata = Array.isArray(drug.sourceMetadata)
+    ? (drug.sourceMetadata as Array<Record<string, unknown>>)
+    : [];
+  const priorRxMeta = existingMetadata.find(
+    (entry) => entry?.sourceName === RXNORM_SOURCE_NAME,
+  );
+  const preservedMetadata = existingMetadata.filter(
+    (entry) => entry?.sourceName !== RXNORM_SOURCE_NAME,
+  );
+  const updatedMetadata = [
+    ...preservedMetadata,
+    {
+      sourceName: RXNORM_SOURCE_NAME,
+      sourceVersion,
+      retrievedAt: priorRxMeta?.retrievedAt ?? new Date(),
+      ...(priorRxMeta?.sourceLastUpdatedAt
+        ? { sourceLastUpdatedAt: priorRxMeta.sourceLastUpdatedAt }
+        : {}),
+    },
+  ];
+
+  return {
+    ...drug,
+    rxNormCui: canonicalCui,
+    rxAui: rawAui,
+    sourceIdentifiers: updatedIdentifiers,
+    sourceMetadata: updatedMetadata,
+  };
+}
+
+async function createStagingIndexes(
+  col: { createIndex: (spec: Record<string, 1 | "text">, options?: Record<string, unknown>) => Promise<unknown> },
+  collectionName: StagingCollectionName,
+): Promise<void> {
+  for (const spec of STAGING_INDEX_SPECS[collectionName]) {
+    await col.createIndex(spec.key, spec.options);
+  }
+}
 
 export type MigrationStats = {
   isDryRun: boolean;
@@ -46,18 +184,55 @@ export type MigrationStats = {
 };
 
 /**
- * Builds an authoritative RXAUI -> canonical RXCUI mapping directly from RXNCONSO.RRF.
- * If the raw RRF file is not accessible, falls back to the verified data/aui_to_cui.json artifact.
+ * Builds an authoritative RXAUI -> canonical RXCUI mapping from RXNCONSO.RRF
+ * (configured via RXNORM_RRF_DIR) merged with retained legacy mappings in
+ * backend/data/aui_to_cui.json without allowing silent overwrites on conflicts.
  */
 export async function loadAuiToCuiMapping(): Promise<{
   auiToCui: Map<string, string>;
   ambiguities: Array<{ rxaui: string; conflictingCuis: string[] }>;
 }> {
+  const rxNormConsoPath = path.join(resolveRxNormRrfDir(), "RXNCONSO.RRF");
+  const hasConso = fs.existsSync(rxNormConsoPath);
+  const hasFallbackJson = fs.existsSync(fallbackMappingPath);
+
+  if (!hasConso && !hasFallbackJson) {
+    throw new Error(
+      `Neither RXNCONSO.RRF (${rxNormConsoPath}) nor backend/data/aui_to_cui.json (${fallbackMappingPath}) could be found.`,
+    );
+  }
+
   const auiToCui = new Map<string, string>();
   const auiConflicts = new Map<string, Set<string>>();
 
-  if (fs.existsSync(rxNormConsoPath)) {
-    console.info(`[StageMigration] Loading authoritative RxNorm mapping from: ${rxNormConsoPath}`);
+  const recordMapping = (rxaui: string, rxcui: string) => {
+    if (!rxaui || !rxcui) return;
+    const existing = auiToCui.get(rxaui);
+    if (existing && existing !== rxcui) {
+      const conflictSet = auiConflicts.get(rxaui) ?? new Set<string>([existing]);
+      conflictSet.add(rxcui);
+      auiConflicts.set(rxaui, conflictSet);
+    } else {
+      auiToCui.set(rxaui, rxcui);
+    }
+  };
+
+  if (hasFallbackJson) {
+    console.info(
+      `[StageMigration] Loading baseline & legacy-compatibility RxNorm mappings from: ${fallbackMappingPath}`,
+    );
+    const jsonContent = JSON.parse(
+      fs.readFileSync(fallbackMappingPath, "utf-8"),
+    ) as Record<string, string>;
+    for (const [aui, cui] of Object.entries(jsonContent)) {
+      recordMapping(aui.trim(), cui.trim());
+    }
+  }
+
+  if (hasConso) {
+    console.info(
+      `[StageMigration] Validating & overlaying active RxNorm mappings from: ${rxNormConsoPath}`,
+    );
     const fileStream = fs.createReadStream(rxNormConsoPath, { encoding: "utf-8" });
     const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
@@ -73,23 +248,12 @@ export async function loadAuiToCuiMapping(): Promise<{
         continue;
       }
 
-      const existing = auiToCui.get(rxaui);
-      if (existing && existing !== rxcui) {
-        const conflictSet = auiConflicts.get(rxaui) ?? new Set<string>([existing]);
-        conflictSet.add(rxcui);
-        auiConflicts.set(rxaui, conflictSet);
-      } else {
-        auiToCui.set(rxaui, rxcui);
-      }
-    }
-  } else if (fs.existsSync(fallbackMappingPath)) {
-    console.warn(`[StageMigration] RXNCONSO.RRF not found at ${rxNormConsoPath}. Falling back to verified artifact: ${fallbackMappingPath}`);
-    const jsonContent = JSON.parse(fs.readFileSync(fallbackMappingPath, "utf-8")) as Record<string, string>;
-    for (const [aui, cui] of Object.entries(jsonContent)) {
-      auiToCui.set(aui.trim(), cui.trim());
+      recordMapping(rxaui, rxcui);
     }
   } else {
-    throw new Error("Neither RXNCONSO.RRF nor backend/data/aui_to_cui.json could be found.");
+    console.warn(
+      `[StageMigration] RXNCONSO.RRF not found at ${rxNormConsoPath}. Using verified artifact: ${fallbackMappingPath}`,
+    );
   }
 
   const ambiguities = [...auiConflicts.entries()].map(([rxaui, set]) => ({
@@ -161,6 +325,8 @@ export async function runStagingMigration(options: {
   const rawDrugs = await prodDrugsCol.find({}).toArray();
   const stagedDrugs: Record<string, unknown>[] = [];
 
+  const effectiveSourceVersion = resolveEffectiveSourceVersion();
+
   for (const drug of rawDrugs) {
     const rawCui = String(drug.rxNormCui ?? "").trim();
     const canonicalCui = auiToCui.get(rawCui);
@@ -175,19 +341,9 @@ export async function runStagingMigration(options: {
       continue;
     }
 
-    const existingIdentifiers = Array.isArray(drug.sourceIdentifiers) ? drug.sourceIdentifiers : [];
-    const updatedIdentifiers = [
-      ...existingIdentifiers.filter((id: { sourceName?: string }) => id.sourceName !== "RxNorm" && id.sourceName !== "RxNorm_RXAUI"),
-      { sourceName: "RxNorm", identifier: canonicalCui, sourceVersion: "2026-08-03" },
-      { sourceName: "RxNorm_RXAUI", identifier: rawCui, sourceVersion: "2026-08-03" },
-    ];
-
-    stagedDrugs.push({
-      ...drug,
-      rxNormCui: canonicalCui,
-      rxAui: rawCui,
-      sourceIdentifiers: updatedIdentifiers,
-    });
+    stagedDrugs.push(
+      transformDrugForStaging(drug, canonicalCui, rawCui, effectiveSourceVersion),
+    );
   }
 
   // 2. Source: rxnormingredients
@@ -267,7 +423,7 @@ export async function runStagingMigration(options: {
   console.info(`[StageMigration] Processing 'dailymedevidence' (${stats.sourceCounts.dailymedevidence} documents)...`);
 
   const rawDaily = await prodDailyCol.find({}).toArray();
-  const stagedDaily: Record<string, unknown>[] = [];
+  const stagedDailyMap = new Map<string, Record<string, unknown>>();
 
   for (const dm of rawDaily) {
     const rawIngCui = String(dm.ingredientRxNormCui ?? "").trim();
@@ -283,11 +439,16 @@ export async function runStagingMigration(options: {
       continue;
     }
 
-    stagedDaily.push({
-      ...dm,
-      ingredientRxNormCui: canonicalIngCui,
-    });
+    const dedupeKey = `${canonicalIngCui}:::${String(dm.setId ?? dm._id)}`;
+    if (!stagedDailyMap.has(dedupeKey)) {
+      stagedDailyMap.set(dedupeKey, {
+        ...dm,
+        ingredientRxNormCui: canonicalIngCui,
+      });
+    }
   }
+
+  const stagedDaily = [...stagedDailyMap.values()];
 
   stats.stagedCounts.drugs = stagedDrugs.length;
   stats.stagedCounts.rxnormingredients = stagedIngs.length;
@@ -320,59 +481,49 @@ export async function runStagingMigration(options: {
   if (stagedDrugs.length > 0) {
     await stagingDrugsCol.insertMany(stagedDrugs, { ordered: false });
   }
-  await stagingDrugsCol.createIndex({ rxNormCui: 1 }, { unique: true, sparse: true });
-  await stagingDrugsCol.createIndex({ rxAui: 1 }, { sparse: true });
-  await stagingDrugsCol.createIndex({ normalizedName: 1 });
-  await stagingDrugsCol.createIndex({
-    displayName: "text",
-    genericName: "text",
-    synonyms: "text",
-  });
-  await stagingDrugsCol.createIndex({
-    "sourceIdentifiers.sourceName": 1,
-    "sourceIdentifiers.identifier": 1,
-  });
+  await createStagingIndexes(stagingDrugsCol, "drugs_staging");
 
   // Write rxnormingredients_staging
   const stagingIngCol = db.collection("rxnormingredients_staging");
   if (stagedIngs.length > 0) {
     await stagingIngCol.insertMany(stagedIngs, { ordered: false });
   }
-  await stagingIngCol.createIndex({ rxNormCui: 1 }, { unique: true });
-  await stagingIngCol.createIndex({ rxAui: 1 }, { sparse: true });
-  await stagingIngCol.createIndex({ ingredientName: 1 });
-  await stagingIngCol.createIndex({ normalizedName: 1 });
-  await stagingIngCol.createIndex({ isActive: 1 });
+  await createStagingIndexes(stagingIngCol, "rxnormingredients_staging");
 
   // Write rxnormdrugingredients_staging
   const stagingDrugIngCol = db.collection("rxnormdrugingredients_staging");
   if (stagedDrugIngs.length > 0) {
     await stagingDrugIngCol.insertMany(stagedDrugIngs, { ordered: false });
   }
-  await stagingDrugIngCol.createIndex({ drugRxNormCui: 1 });
-  await stagingDrugIngCol.createIndex({ ingredientRxNormCui: 1 });
-  await stagingDrugIngCol.createIndex({ isActive: 1 });
-  await stagingDrugIngCol.createIndex(
-    { drugRxNormCui: 1, ingredientRxNormCui: 1 },
-    { unique: true },
-  );
+  await createStagingIndexes(stagingDrugIngCol, "rxnormdrugingredients_staging");
 
   // Write dailymedevidence_staging
   const stagingDailyCol = db.collection("dailymedevidence_staging");
   if (stagedDaily.length > 0) {
     await stagingDailyCol.insertMany(stagedDaily, { ordered: false });
   }
-  await stagingDailyCol.createIndex(
-    { ingredientRxNormCui: 1, setId: 1 },
-    { unique: true },
-  );
+  await createStagingIndexes(stagingDailyCol, "dailymedevidence_staging");
 
   console.info(`[StageMigration] Staging collections created and indexed successfully.`);
   return stats;
 }
 
 // Direct execution CLI handler
-if (process.argv[1]?.endsWith("stageRxNormMigration.ts")) {
+const isMain =
+  Boolean(process.argv[1]) &&
+  ((() => {
+    try {
+      const currentPath = fileURLToPath(import.meta.url).toLowerCase();
+      const entryPath = path.resolve(process.argv[1]).toLowerCase();
+      const stripExt = (p: string) => p.replace(/\.[cm]?[jt]sx?$/, "");
+      return currentPath === entryPath || stripExt(currentPath) === stripExt(entryPath);
+    } catch {
+      return false;
+    }
+  })() ||
+    import.meta.url.endsWith(path.basename(process.argv[1])));
+
+if (isMain) {
   const isDryRun = process.argv.includes("--dry-run");
   const confirmOverwrite = process.argv.includes("--confirm-overwrite");
 

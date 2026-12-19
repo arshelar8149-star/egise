@@ -10,7 +10,7 @@ import mongoose from "mongoose";
 import { connectToDatabase } from "../database.js";
 
 /**
- * Migration collections that require pre-cutover backups.
+ * Core production migration collections that require pre-cutover backups.
  */
 export const MIGRATION_COLLECTIONS = [
   "drugs",
@@ -19,7 +19,26 @@ export const MIGRATION_COLLECTIONS = [
   "dailymedevidence",
 ] as const;
 
+/**
+ * Staging collections rebuilt or enriched during RxNorm December 2026 staging prep.
+ */
+export const STAGING_MIGRATION_COLLECTIONS = [
+  "drugs_staging",
+  "rxnormingredients_staging",
+  "rxnormdrugingredients_staging",
+  "dailymedevidence_staging",
+] as const;
+
+export const ALL_BACKUP_COLLECTIONS = [
+  ...MIGRATION_COLLECTIONS,
+  ...STAGING_MIGRATION_COLLECTIONS,
+] as const;
+
 export type MigrationCollectionName = (typeof MIGRATION_COLLECTIONS)[number];
+export type StagingBackupCollectionName =
+  (typeof STAGING_MIGRATION_COLLECTIONS)[number];
+export type BackupCollectionName = (typeof ALL_BACKUP_COLLECTIONS)[number];
+export type BackupScope = "production" | "staging" | "all";
 
 export interface BackupOptions {
   isDryRun: boolean;
@@ -28,6 +47,31 @@ export interface BackupOptions {
   tag?: string;
   exportColdStorage: boolean;
   coldStorageDir: string;
+  scope?: BackupScope;
+  includeStaging?: boolean;
+  stagingOnly?: boolean;
+  collections?: BackupCollectionName[];
+}
+
+export interface BackupRecoveryManifest {
+  schemaVersion: string;
+  scope: BackupScope;
+  timestamp: string;
+  tag: string | null;
+  createdAt: string;
+  collections: Array<{
+    sourceCollection: BackupCollectionName;
+    collectionRole: "production" | "staging";
+    backupCollection: string;
+    documentCount: number;
+    indexCount: number;
+    indicesVerified: boolean;
+    representativeCheckPassed: boolean;
+    archiveFileName: string;
+    checksumFileName: string;
+    indexesFileName: string;
+    archiveSha256: string;
+  }>;
 }
 
 export interface SupportedIndexOptions {
@@ -56,6 +100,7 @@ export interface PreservedIndexSpec extends SupportedIndexOptions {
 
 export interface CollectionBackupSummary {
   sourceCollection: string;
+  collectionRole?: "production" | "staging";
   destinationCollection: string;
   sourceCount: number;
   destinationCount?: number;
@@ -66,6 +111,116 @@ export interface CollectionBackupSummary {
   coldStorageFile?: string;
   coldStorageSha256?: string;
   coldStorageIndexesFile?: string;
+  manifestFile?: string;
+}
+
+export function isStagingCollectionName(name: string): boolean {
+  return (STAGING_MIGRATION_COLLECTIONS as readonly string[]).includes(name);
+}
+
+/**
+ * Translates MongoDB listIndexes() `_fts: "text"` metadata back into a valid
+ * `createIndex()` text key specification so real MongoDB instances can rebuild text indexes.
+ */
+export function resolveCreateIndexKeySpec(idx: {
+  key?: Record<string, unknown>;
+  weights?: Record<string, unknown>;
+}): Record<string, unknown> {
+  if (
+    idx.key &&
+    idx.key._fts === "text" &&
+    idx.weights &&
+    typeof idx.weights === "object"
+  ) {
+    const textKey: Record<string, string> = {};
+    for (const field of Object.keys(idx.weights)) {
+      textKey[field] = "text";
+    }
+    return textKey;
+  }
+  return idx.key ?? {};
+}
+
+/**
+ * Resolves the backup scope and ordered collection list from explicit flags/options,
+ * defaulting strictly to the 4 production collections while rejecting conflicting scopes.
+ */
+export function resolveBackupTargetCollections(options: {
+  scope?: BackupScope;
+  includeStaging?: boolean;
+  stagingOnly?: boolean;
+  collections?: readonly string[];
+}): {
+  scope: BackupScope;
+  collections: BackupCollectionName[];
+} {
+  if (options.stagingOnly && options.includeStaging) {
+    throw new Error(
+      "Conflicting backup options: stagingOnly cannot be combined with includeStaging.",
+    );
+  }
+  if (options.scope) {
+    if (options.stagingOnly && options.scope !== "staging") {
+      throw new Error(
+        `Conflicting backup scope '${options.scope}' with stagingOnly=true.`,
+      );
+    }
+    if (options.includeStaging && options.scope !== "all") {
+      throw new Error(
+        `Conflicting backup scope '${options.scope}' with includeStaging=true.`,
+      );
+    }
+  }
+
+  let resolvedScope: BackupScope = options.scope ?? "production";
+  if (options.stagingOnly) resolvedScope = "staging";
+  else if (options.includeStaging) resolvedScope = "all";
+
+  if (options.collections !== undefined) {
+    if (options.collections.length === 0) {
+      throw new Error("Backup collections list cannot be empty.");
+    }
+    const allowedSet = new Set<string>(ALL_BACKUP_COLLECTIONS);
+    const deduped: BackupCollectionName[] = [];
+    for (const rawName of options.collections) {
+      const name = String(rawName).trim();
+      if (!allowedSet.has(name)) {
+        throw new Error(
+          `Unsupported backup collection '${name}'. Allowed: [${ALL_BACKUP_COLLECTIONS.join(", ")}].`,
+        );
+      }
+      if (!deduped.includes(name as BackupCollectionName)) {
+        deduped.push(name as BackupCollectionName);
+      }
+    }
+    const hasProd = deduped.some((c) => !isStagingCollectionName(c));
+    const hasStaging = deduped.some((c) => isStagingCollectionName(c));
+    const derivedScope: BackupScope =
+      hasProd && hasStaging ? "all" : hasStaging ? "staging" : "production";
+    if (options.scope && options.scope !== derivedScope) {
+      throw new Error(
+        `Conflicting backup scope '${options.scope}' for provided collections [${deduped.join(", ")}].`,
+      );
+    }
+    return { scope: derivedScope, collections: deduped };
+  }
+
+  if (resolvedScope === "staging") {
+    return {
+      scope: "staging",
+      collections: [...STAGING_MIGRATION_COLLECTIONS],
+    };
+  }
+  if (resolvedScope === "all") {
+    return {
+      scope: "all",
+      collections: [...ALL_BACKUP_COLLECTIONS],
+    };
+  }
+  return {
+    scope: "production",
+    collections: [...MIGRATION_COLLECTIONS],
+  };
 }
 
 /**
@@ -311,8 +466,11 @@ export async function verifyGzipArchiveIntegrity(
 /**
  * Verifies that all required source collections exist in the database.
  */
-export function checkSourceCollectionsExist(existingNames: Set<string>): void {
-  const missingSources = MIGRATION_COLLECTIONS.filter((name) => !existingNames.has(name));
+export function checkSourceCollectionsExist(
+  existingNames: Set<string>,
+  targetCollections: readonly string[] = MIGRATION_COLLECTIONS,
+): void {
+  const missingSources = targetCollections.filter((name) => !existingNames.has(name));
   if (missingSources.length > 0) {
     throw new Error(
       `[MISSING SOURCE ERROR] Required source collection(s) missing from database: [${missingSources.join(", ")}]. ` +
@@ -322,7 +480,7 @@ export function checkSourceCollectionsExist(existingNames: Set<string>): void {
 }
 
 /**
- * Parses CLI arguments for backup execution and safety flags.
+ * Parses CLI arguments for backup execution, scope, and safety flags.
  */
 export function parseArgs(args: string[]): BackupOptions {
   const isHelp = args.includes("--help") || args.includes("-h");
@@ -336,6 +494,59 @@ export function parseArgs(args: string[]): BackupOptions {
 
   // Default is STRICTLY dry-run unless both explicit opt-in flags are provided
   const isDryRun = !(hasExecute && hasConfirm);
+
+  const hasStaging = args.includes("--staging") || args.includes("--staging-only");
+  const hasIncludeStaging = args.includes("--include-staging") || args.includes("--all");
+  const hasProduction = args.includes("--production") || args.includes("--prod");
+
+  let explicitScope: BackupScope | undefined;
+  const scopeIdx = args.indexOf("--scope");
+  if (scopeIdx !== -1) {
+    const val = args[scopeIdx + 1]?.trim().toLowerCase();
+    if (val !== "production" && val !== "staging" && val !== "all") {
+      throw new Error(
+        `Invalid --scope value '${args[scopeIdx + 1] ?? ""}'. Allowed: production, staging, all.`,
+      );
+    }
+    explicitScope = val;
+  }
+  const scopeEqArg = args.find((a) => a.startsWith("--scope="));
+  if (scopeEqArg) {
+    const val = scopeEqArg.slice("--scope=".length).trim().toLowerCase();
+    if (val !== "production" && val !== "staging" && val !== "all") {
+      throw new Error(
+        `Invalid --scope= value '${val}'. Allowed: production, staging, all.`,
+      );
+    }
+    explicitScope = val;
+  }
+
+  const activeScopeFlags = [hasStaging, hasIncludeStaging, hasProduction].filter(Boolean).length;
+  if (activeScopeFlags > 1) {
+    throw new Error(
+      "Conflicting scope flags: pass only one of --staging, --include-staging/--all, or --production.",
+    );
+  }
+
+  let requestedScope: BackupScope = explicitScope ?? "production";
+  if (hasStaging) {
+    if (explicitScope && explicitScope !== "staging") {
+      throw new Error(`Conflicting flags: --staging cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "staging";
+  } else if (hasIncludeStaging) {
+    if (explicitScope && explicitScope !== "all") {
+      throw new Error(`Conflicting flags: --include-staging/--all cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "all";
+  } else if (hasProduction) {
+    if (explicitScope && explicitScope !== "production") {
+      throw new Error(`Conflicting flags: --production cannot be combined with --scope ${explicitScope}.`);
+    }
+    requestedScope = "production";
+  }
+
+  const { collections } = resolveBackupTargetCollections({ scope: requestedScope });
 
   const now = new Date();
   const defaultTimestamp = [
@@ -369,6 +580,8 @@ export function parseArgs(args: string[]): BackupOptions {
     tag,
     exportColdStorage,
     coldStorageDir,
+    scope: requestedScope,
+    collections,
   };
 }
 
@@ -395,9 +608,13 @@ OPTIONS:
   --dry-run               Force dry-run inspection mode (default).
   --execute               Request backup execution mode. MUST be accompanied by --confirm-backup.
   --confirm-backup        Explicit safety confirmation required before any database writes.
+  --production            Back up the 4 core production collections (default).
+  --staging               Back up all 4 *_staging collections ONLY.
+  --include-staging       Back up BOTH the 4 production AND 4 staging collections (8 total).
+  --scope <mode>          Explicit scope: 'production' | 'staging' | 'all'.
   --timestamp <string>    Custom timestamp string (default: UTC YYYYMMDD_HHMMSS).
   --tag <string>          Optional label appended to backup collection name.
-  --export-cold-storage   Stream collection documents to compressed NDJSON archives (.ndjson.gz).
+  --export-cold-storage   Stream collection documents to compressed NDJSON archives (.ndjson.gz) + manifest.
   --cold-storage-dir <p>  Target local directory for cold-storage archive files.
   -h, --help              Show this help reference.
 
@@ -427,9 +644,10 @@ CRITICAL ARCHITECTURAL WARNINGS:
 }
 
 /**
- * Representative identifiers used for document integrity verification.
+ * Representative identifiers used for document integrity verification across both
+ * Stage 0 production collections and Stage 3 staging collections.
  */
-export const REPRESENTATIVE_VECTORS: Record<MigrationCollectionName, { query: Record<string, unknown>; expectedField: string }> = {
+export const REPRESENTATIVE_VECTORS: Record<BackupCollectionName, { query: Record<string, unknown>; expectedField: string }> = {
   drugs: {
     query: { $or: [{ rxNormCui: "12323821" }, { rxNormCui: "198211" }, { rxAui: "12323821" }] },
     expectedField: "displayName",
@@ -439,11 +657,27 @@ export const REPRESENTATIVE_VECTORS: Record<MigrationCollectionName, { query: Re
     expectedField: "ingredientName",
   },
   rxnormdrugingredients: {
-    query: { $or: [{ drugRxNormCui: "12323821" }, { drugRxNormCui: "198211" }] },
+    query: { $or: [{ drugRxNormCui: "12323821" }, { drugRxNormCui: "198211" }, { drugRxAui: "12323821" }] },
     expectedField: "drugName",
   },
   dailymedevidence: {
     query: { $or: [{ ingredientRxNormCui: "12250576" }, { ingredientRxNormCui: "36567" }] },
+    expectedField: "ingredientName",
+  },
+  drugs_staging: {
+    query: { $or: [{ rxNormCui: "198211" }, { rxAui: "12323821" }, { rxNormCui: "12323821" }] },
+    expectedField: "displayName",
+  },
+  rxnormingredients_staging: {
+    query: { $or: [{ rxNormCui: "36567" }, { rxAui: "12250576" }, { rxNormCui: "12250576" }] },
+    expectedField: "ingredientName",
+  },
+  rxnormdrugingredients_staging: {
+    query: { $or: [{ drugRxNormCui: "198211" }, { drugRxAui: "12323821" }, { drugRxNormCui: "12323821" }] },
+    expectedField: "drugName",
+  },
+  dailymedevidence_staging: {
+    query: { $or: [{ ingredientRxNormCui: "36567" }, { ingredientRxNormCui: "12250576" }] },
     expectedField: "ingredientName",
   },
 };
@@ -454,13 +688,20 @@ export const REPRESENTATIVE_VECTORS: Record<MigrationCollectionName, { query: Re
  */
 export async function runMigrationBackup(options: BackupOptions, injectedDb?: any): Promise<CollectionBackupSummary[]> {
   const { isDryRun, confirmBackup, timestamp, tag, exportColdStorage, coldStorageDir } = options;
+  const { scope: resolvedScope, collections: targetCollections } = resolveBackupTargetCollections({
+    scope: options.scope,
+    includeStaging: options.includeStaging,
+    stagingOnly: options.stagingOnly,
+    collections: options.collections,
+  });
 
   console.info("\n==================================================================");
   console.info("AEGIS HARDENED MIGRATION BACKUP UTILITY (PHASE 2C-2)");
   console.info("==================================================================");
   console.info(`Operating Mode:        ${isDryRun ? "DRY-RUN (READ-ONLY, NO WRITES)" : "EXECUTION (WRITE ENABLED)"}`);
+  console.info(`Backup Scope:          ${resolvedScope}`);
   console.info(`Timestamp Tag:         ${timestamp}${tag ? `_${tag}` : ""}`);
-  console.info(`Target Collections:    ${MIGRATION_COLLECTIONS.join(", ")}`);
+  console.info(`Target Collections:    ${targetCollections.join(", ")}`);
   console.info(`Cold Storage Export:   ${exportColdStorage ? `Enabled -> ${coldStorageDir}` : "Disabled"}`);
   console.info("------------------------------------------------------------------");
 
@@ -487,17 +728,17 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
   const existingCollections = await db.listCollections().toArray();
   const existingNames = new Set<string>(existingCollections.map((c: any) => String(c.name)));
 
-  checkSourceCollectionsExist(existingNames);
-  console.info(`  ✓ All ${MIGRATION_COLLECTIONS.length} required source collections verified present in database.`);
+  checkSourceCollectionsExist(existingNames, targetCollections);
+  console.info(`  ✓ All ${targetCollections.length} required source collections verified present in database.`);
 
   // --------------------------------------------------------------------------
   // Safety Phase 2: Destination Collision Detection
   // --------------------------------------------------------------------------
   console.info("\n[Safety Phase 2] Inspecting destination targets for collisions...");
-  const plannedDestinations: Map<MigrationCollectionName, string> = new Map();
+  const plannedDestinations: Map<BackupCollectionName, string> = new Map();
   const collisions: string[] = [];
 
-  for (const collName of MIGRATION_COLLECTIONS) {
+  for (const collName of targetCollections) {
     const destName = `${collName}_backup_${timestamp}${tag ? `_${tag}` : ""}`;
     plannedDestinations.set(collName, destName);
 
@@ -514,6 +755,9 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
   }
   console.info("  ✓ Zero in-cluster collection name collisions detected.");
 
+  const manifestFileName = `backup_manifest_${resolvedScope}_${timestamp}${tag ? `_${tag}` : ""}.json`;
+  const manifestFilePath = path.join(coldStorageDir, manifestFileName);
+
   // Cold storage file collision checks
   if (exportColdStorage) {
     console.info("[Safety Phase 3] Inspecting cold-storage destination filesystem for collisions...");
@@ -522,12 +766,20 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
     }
 
     const fileCollisions: string[] = [];
-    for (const collName of MIGRATION_COLLECTIONS) {
-      const fileName = `${collName}_backup_${timestamp}${tag ? `_${tag}` : ""}.ndjson.gz`;
-      const filePath = path.join(coldStorageDir, fileName);
-      if (fs.existsSync(filePath)) {
-        fileCollisions.push(filePath);
+    for (const collName of targetCollections) {
+      const baseDest = `${collName}_backup_${timestamp}${tag ? `_${tag}` : ""}`;
+      for (const candidate of [
+        path.join(coldStorageDir, `${baseDest}.ndjson.gz`),
+        path.join(coldStorageDir, `${baseDest}.ndjson.gz.sha256`),
+        path.join(coldStorageDir, `${baseDest}.indexes.json`),
+      ]) {
+        if (fs.existsSync(candidate)) {
+          fileCollisions.push(candidate);
+        }
       }
+    }
+    if (fs.existsSync(manifestFilePath)) {
+      fileCollisions.push(manifestFilePath);
     }
 
     if (fileCollisions.length > 0) {
@@ -545,11 +797,15 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
   const createdDestCollections: string[] = [];
   const temporaryFiles: string[] = [];
   const summaries: CollectionBackupSummary[] = [];
+  const manifestEntries: BackupRecoveryManifest["collections"] = [];
 
   try {
-    for (const collName of MIGRATION_COLLECTIONS) {
+    for (const collName of targetCollections) {
+      const collectionRole: "production" | "staging" = isStagingCollectionName(collName)
+        ? "staging"
+        : "production";
       console.info(`\n------------------------------------------------------------------`);
-      console.info(`Inspecting source collection: '${collName}'`);
+      console.info(`Inspecting source collection (${collectionRole}): '${collName}'`);
       const srcCol: any = db.collection(collName);
       const destName = plannedDestinations.get(collName)!;
 
@@ -577,6 +833,7 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
 
       const summary: CollectionBackupSummary = {
         sourceCollection: collName,
+        collectionRole,
         destinationCollection: destName,
         sourceCount,
         sourceIndexCount: sourceIndexes.length,
@@ -626,13 +883,14 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
       );
       console.info(`  ✓ Document count verified: ${destCount.toLocaleString()} / ${sourceCount.toLocaleString()}`);
 
-      // Replicate Index Definitions with complete option preservation
-      console.info(`  [EXECUTION] Replicating and deeply verifying ${sourceIndexes.length - 1} non-primary index definitions...`);
+      // Replicate Index Definitions with complete option & text-index key preservation
+      console.info(`  [EXECUTION] Replicating and deeply verifying ${Math.max(0, sourceIndexes.length - 1)} non-primary index definitions...`);
       for (const idx of sourceIndexes) {
         if (idx.name === "_id_") continue; // auto-created by MongoDB
 
+        const indexKey = resolveCreateIndexKeySpec(idx);
         const indexOptions = extractSupportedIndexOptions(idx);
-        await destCol.createIndex(idx.key, indexOptions);
+        await destCol.createIndex(indexKey, indexOptions);
       }
 
       const destIndexes: any[] = await destCol.listIndexes().toArray();
@@ -683,13 +941,20 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
         // Compute SHA-256 of the compressed archive
         const archiveSha256 = await computeFileSha256(tempExportFile);
 
-        // Write index metadata sidecar file
+        // Write index & recovery metadata sidecar file
         const indexMetadata = {
           collection: collName,
+          collectionRole,
+          backupScope: resolvedScope,
           backupCollection: destName,
+          timestamp,
+          tag: tag ?? null,
           documentCount: sourceCount,
+          indexCount: sourceIndexes.length,
+          representativeCheckPassed: repPassed,
           exportedAt: new Date().toISOString(),
           archiveFileName: path.basename(exportFile),
+          checksumFileName: `${path.basename(exportFile)}.sha256`,
           archiveSha256,
           indexes: sourceIndexes.map((idx) => ({
             key: idx.key,
@@ -713,6 +978,20 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
         summary.coldStorageSha256 = archiveSha256;
         summary.coldStorageIndexesFile = exportIndexesFile;
 
+        manifestEntries.push({
+          sourceCollection: collName,
+          collectionRole,
+          backupCollection: destName,
+          documentCount: sourceCount,
+          indexCount: sourceIndexes.length,
+          indicesVerified: summary.indicesVerified,
+          representativeCheckPassed: repPassed,
+          archiveFileName: path.basename(exportFile),
+          checksumFileName: `${path.basename(exportFile)}.sha256`,
+          indexesFileName: path.basename(exportIndexesFile),
+          archiveSha256,
+        });
+
         console.info(`  ✓ Local cold storage archive created: ${exportFile}`);
         console.info(`  ✓ Local index metadata saved:       ${exportIndexesFile}`);
         console.info(`  ✓ Archive SHA-256 Checksum:         ${archiveSha256}`);
@@ -721,6 +1000,31 @@ export async function runMigrationBackup(options: BackupOptions, injectedDb?: an
       }
 
       summaries.push(summary);
+    }
+
+    if (!isDryRun && exportColdStorage && manifestEntries.length > 0) {
+      const randSuffix = crypto.randomBytes(4).toString("hex");
+      const tempManifestFile = `${manifestFilePath}.tmp_${process.pid}_${randSuffix}`;
+      temporaryFiles.push(tempManifestFile);
+
+      const manifest: BackupRecoveryManifest = {
+        schemaVersion: "2.0",
+        scope: resolvedScope,
+        timestamp,
+        tag: tag ?? null,
+        createdAt: new Date().toISOString(),
+        collections: manifestEntries,
+      };
+      fs.writeFileSync(tempManifestFile, JSON.stringify(manifest, null, 2), "utf8");
+      fs.renameSync(tempManifestFile, manifestFilePath);
+
+      const manIdx = temporaryFiles.indexOf(tempManifestFile);
+      if (manIdx !== -1) temporaryFiles.splice(manIdx, 1);
+
+      for (const s of summaries) {
+        s.manifestFile = manifestFilePath;
+      }
+      console.info(`\n  ✓ Recovery manifest written: ${manifestFilePath}`);
     }
   } catch (error) {
     console.error("\n[BACKUP ABORT] Backup encountered an unhandled error. Executing safety cleanup...");

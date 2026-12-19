@@ -17,6 +17,9 @@ export function cleanClinicalText(value: string): string {
     .replace(/\[\s*\]/g, " ")
     .replace(/\[seeand\]/gi, " ")
     .replace(/\s*\[?\s*see\.?$/i, " ")
+    // Drop inline SPL cross-reference labels that the XML text extractor can
+    // flatten into the surrounding sentence as if they were clinical prose.
+    .replace(/\b(?:Warnings?\s+and\s+Precautions|Drug\s+Interactions|Clinical\s+Pharmacology|Dosage\s+and\s+Administration)\s*\(\s*\d+(?:\.\d+)?\s*\)/gi, " ")
     // Some SPL inline XML nodes are adjacent without whitespace; restore the
     // most common clinical word boundaries before selecting a sentence.
     .replace(/\bPotentiates(?=anticoagulant)/gi, "Potentiates ")
@@ -51,7 +54,8 @@ export function segmentClinicalStatements(
   const blocks = protectedText
     .replace(/\s+(?=(?:Clinical Impact:|Intervention:|Examples:|Table\s+\d+:))/gi, "\n")
     .replace(/\s+(?=(?:Patients taking|For patients taking|Concomitant use|Coadministration with)\b)/gi, "\n")
-    .replace(/(?<=daily|once daily|per day)\s+(?=[A-Z][a-z]+\s+(?:Do not exceed|Avoid|Contraindicated|Reduce|Limit)\b)/gi, "\n")
+    .replace(/(?<=\b(?:daily|once daily|per day))\s+(?=(?:[A-Za-z][A-Za-z/-]*(?:\s+[A-Za-z][A-Za-z/-]*){0,3})\s+(?:Do not exceed|Avoid|Contraindicated|Reduce|Limit)\b)/gi, "\n")
+    .replace(/(?<=\b(?:daily|once daily|per day)\s*\)\*?|\bgrapefruit juice\*?)\s+(?=[A-Z][a-z]+\s+[a-z])/g, "\n")
     .split(/(?:[\r\n]+|\s*[•·▪]\s*)/);
 
   const statements: Array<{ text: string; context?: string }> = [];
@@ -148,6 +152,9 @@ export const NEGATIVE_INTERACTION_PATTERN =
 export const POSITIVE_INTERACTION_CUE_PATTERN =
   /\b(?:concomitant\s+use|coadministration|co-administration|interaction\s+between|increases?\s+(?:the\s+)?(?:risk|concentration|exposure|level)|decreases?\s+(?:the\s+)?(?:clearance|metabolism)|potentiates?|contraindicated|toxicity|adverse\s+reaction|monitor|avoid|reduce\s+dose|dose\s+reduction|inhibit|induce)\b/i;
 
+const WARNING_SYMPTOM_CUE_PATTERN =
+  /(?:(?<!\b(?:case|safety|postmarketing|adverse event|clinical|a|the|this|one|each|an)\s+)\breport\b(?!\s+(?:of|from|by|in)\b)|\b(?:seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for)\b)/i;
+
 const CATEGORY_PATTERNS: Record<Exclude<EvidenceCategory, "interaction" | "severity">, RegExp> = {
   main_effect: /\b(?:risk of|leads? to|causes?|results? in|potentiat\w*|contraindicat\w*|increas\w*\s+[\w-]+(?:\s+[\w-]+){0,8}\s+risk|decreas\w*\s+[\w-]+(?:\s+[\w-]+){0,8}\s+risk)\b/i,
   mechanism: /\b(?:inhibit\w*(?:\s+\w+){0,2}\s+(?:(?:of|by)\s+)?(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug\s+)?metabolizing enzyme|transporter\w*|OATP\w*|BCRP|OCT\w*|OAT\w*)|induc\w*(?:\s+\w+){0,2}\s+(?:(?:of|by)\s+)?(?:the\s+)?(?:CYP\w*|cytochrome|P-glycoprotein|(?:drug\s+)?metabolizing enzyme|transporter\w*|OATP\w*|BCRP|OCT\w*|OAT\w*)|(?:metabolized|cleared) by\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|substrate of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme|transporter\w*|OATP\w*|BCRP)|via inhibition of\s+(?:CYP\w*|cytochrome|P-glycoprotein|an?\s+enzyme)|(?:decreased|reduced|impaired)\s+(?:hepatic\s+)?(?:clearance|metabolism)|(?:increases?|elevates?)\s+(?:the\s+)?(?:exposure|plasma concentrations?|serum concentrations?|AUC)\s+of|protein binding displacement|competitive inhibition)\b/i,
@@ -155,8 +162,8 @@ const CATEGORY_PATTERNS: Record<Exclude<EvidenceCategory, "interaction" | "sever
   interaction_type: /\b(?:pharmacokinetic(?:\s+and\s+pharmacodynamic)?(?:\s+drug)?\s+interactions?|pharmacodynamic(?:\s+drug)?\s+interactions?|additive\s+(?:effects?|toxicity|toxicities)|synergistic\s+effects?|antagonistic\s+effects?|competitive\s+(?:interactions?|inhibition))\b/i,
   monitoring: /\b(?:monitor\w*|assess\w*|observ\w*|check\w*|measur\w*|follow[- ]?up|obtain\s+(?:an?\s+)?(?:INR|prothrombin time)|prothrombin time\s+should|determination\s+of\s+(?:prothrombin|INR)|laboratory\s+(?:testing|monitoring)|periodic\s+(?:determinations?|examinations?|monitoring))\b/i,
   recommended_action: /\b(?:avoid\w*|do not use|contraindicat\w*|do not exceed|should not exceed|reduce(?:\s+\w+){0,3}\s+dose|adjust(?:\s+\w+){0,3}\s+dose|limit(?:\s+\w+){0,3}\s+dose|discontinu\w*|withhold\w*|administer\w*|recommend\w*|dosage\s+reduction|dose\s+reduction|alternative\s+(?:therapy|agent|medication))\b/i,
-  warning_symptoms: /\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for)\b/i,
-  patient_factors: /\b(?:patient factors?|predispos\w*|risk factors?|elderly|older adults?|(?:renal|hepatic|kidney|liver)\s+(?:impairment|insufficiency|disease|dysfunction|failure)|poor\s+metabolizers?|pregnan\w*|pediatric|children|age\s+(?:over|greater|above)|patients? with)\b/i,
+  warning_symptoms: WARNING_SYMPTOM_CUE_PATTERN,
+  patient_factors: /\b(?:patient factors?|predispos\w*|risk factors?|elderly|older adults?|(?:renal|hepatic|kidney|liver)\s+(?:impairment|insufficiency|disease|dysfunction|failure)|poor\s+metabolizers?|pregnan\w*|pediatric|children|age\s+(?:over|greater|above))\b/i,
 };
 
 function uniqueRefs(refs: EvidenceRef[]): EvidenceRef[] {
@@ -219,12 +226,10 @@ export function isSubstantiallyDuplicateOfMainEffect(
 
   // 3. Preserve distinct warning/reporting cues present in candidate that are NOT in mainEffect
   const hasDistinctWarningCue =
-    /\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for|instruct patients?|contact (?:your )?healthcare)\b/i.test(
-      candidateText,
-    ) &&
-    !/\b(?:report\w*|seek medical|call (?:your )?(?:doctor|physician)|warning signs?|warning symptoms?|watch for|instruct patients?|contact (?:your )?healthcare)\b/i.test(
-      mainEffectText,
-    );
+    (WARNING_SYMPTOM_CUE_PATTERN.test(candidateText) ||
+      /\b(?:instruct patients?|contact (?:your )?healthcare)\b/i.test(candidateText)) &&
+    !(WARNING_SYMPTOM_CUE_PATTERN.test(mainEffectText) ||
+      /\b(?:instruct patients?|contact (?:your )?healthcare)\b/i.test(mainEffectText));
 
   // Preserve distinct patient-observable physical symptom descriptors present in candidate that are NOT in mainEffect
   const symptomDescriptors = [
@@ -278,6 +283,13 @@ export function isSubstantiallyDuplicateOfMainEffect(
     if (inCandidate && !inMain) {
       return false;
     }
+  }
+
+  // A longer statement that merely repeats the same adverse outcome often
+  // adds unrelated table rows or other interacting drugs. Keep Q5 focused on
+  // a distinct symptom/warning when one exists; otherwise suppress the repeat.
+  if (outcomeDescriptors.some((re) => re.test(candidateText) && re.test(mainEffectText))) {
+    return true;
   }
 
   // 5. Containment check when neither statement introduces distinct symptoms/outcomes
@@ -349,6 +361,23 @@ export class EvidenceCategoryEngine {
             return false;
           }
 
+          if (/\b(?:medicines?|drugs?)\s+used\s+to\s+treat\b/i.test(unit.text)) {
+            return false;
+          }
+
+          // Exclude dosing-restriction rows and prescribing limits from Q5
+          // unless they also describe specific patient-facing symptoms.
+          const isDosingRestriction =
+            /\b(?:do not exceed|should not exceed|maximum(?:\s+recommended)?\s+dose|avoid\s+(?:large\s+quantities|concomitant\s+use|grapefruit\s+juice))\b/i.test(
+              unit.text,
+            ) &&
+            !/\b(?:pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|bleeding|bruising|jaundice|fever|chills|swelling|edema|palpitations?|headache|fatigue)\b/i.test(
+              unit.text,
+            );
+          if (isDosingRestriction) {
+            return false;
+          }
+
           const isGenericRiskStatement =
             /\b(?:increas\w*|decreas\w*|elevat\w*|reduc\w*)\s+(?:the\s+)?risk\s+of\s+(?:severe\s+|increased\s+)?(?:toxicity|adverse reactions?|adverse events?|complications?)\b/i.test(unit.text) ||
             /\b(?:leads?\s+to|causes?|results?\s+in|may\s+cause)\s+(?:severe\s+)?(?:toxicity|adverse reactions?|adverse events?)\b/i.test(unit.text);
@@ -372,7 +401,8 @@ export class EvidenceCategoryEngine {
         return { unit, answer };
       })
       .filter(({ answer }) => {
-        if (answer.length > 600) return false;
+        const sentenceCount = answer.split(/(?<=[.!?])\s+/).filter(Boolean).length;
+        if (answer.length > 600 || sentenceCount > 5) return false;
         if (excludedAnswer) {
           const normAns = ensurePeriod(answer).toLowerCase();
           if (

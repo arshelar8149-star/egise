@@ -9,6 +9,7 @@
  * - Distinct preservation of different URLs/sections even when display names match.
  */
 
+import { safeHttpUrl } from "./utils";
 import type {
   ClinicalInteractionAnswer,
   ClinicalSource,
@@ -130,9 +131,10 @@ export function consolidateSources({
       return;
     }
 
+    const safeUrl = safeHttpUrl(source.sourceUrl);
     const key = normalizeSourceKey(
       source.sourceName,
-      source.sourceUrl,
+      safeUrl,
       source.sourceSection,
     );
 
@@ -141,7 +143,7 @@ export function consolidateSources({
       existing = {
         sourceName: source.sourceName.trim(),
         sourceVersion: source.sourceVersion?.trim() || undefined,
-        sourceUrl: source.sourceUrl?.trim() || undefined,
+        sourceUrl: safeUrl,
         sourceSection: source.sourceSection?.trim() || undefined,
         questionsMap: new Map(),
       };
@@ -151,8 +153,8 @@ export function consolidateSources({
       if (!existing.sourceVersion && source.sourceVersion?.trim()) {
         existing.sourceVersion = source.sourceVersion.trim();
       }
-      if (!existing.sourceUrl && source.sourceUrl?.trim()) {
-        existing.sourceUrl = source.sourceUrl.trim();
+      if (!existing.sourceUrl && safeUrl) {
+        existing.sourceUrl = safeUrl;
       }
       if (!existing.sourceSection && source.sourceSection?.trim()) {
         existing.sourceSection = source.sourceSection.trim();

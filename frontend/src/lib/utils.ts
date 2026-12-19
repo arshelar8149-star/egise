@@ -39,11 +39,88 @@ export function getRiskLevel(interaction?: InteractionResult): RiskLevel {
   return "Lower";
 }
 
+export function getMedicationSelectionKey(item: {
+  selectionKey?: string;
+  rxNormCui: string;
+  conceptType?: "SCD" | "SBD";
+  identifierNamespace?: string;
+  selectedBrand?: string;
+  brandName?: string;
+}): string {
+  if (item.selectionKey && item.selectionKey.trim()) {
+    return item.selectionKey.trim();
+  }
+  const brand = (item.selectedBrand ?? item.brandName ?? "").trim();
+  return `${item.conceptType ?? ""}:${item.identifierNamespace ?? "unknown"}:${item.rxNormCui}:${brand}`;
+}
+
+export function getCleanGenericProductName(name?: string | null): string {
+  const raw = String(name ?? "").trim();
+  if (!raw) return "";
+  return raw.replace(/\s*\[([^\]]+)\]\s*$/, "").trim() || raw;
+}
+
+export function getBrandDisplayState(item: {
+  selectedBrand?: string;
+  brandName?: string;
+  brandLabel?: string;
+  name?: string;
+  displayName?: string;
+}): {
+  brandName?: string;
+  label: string;
+  isIdentified: boolean;
+} {
+  const explicitBrand = String(
+    item.selectedBrand ?? item.brandName ?? item.brandLabel ?? "",
+  ).trim();
+  if (explicitBrand) {
+    return {
+      brandName: explicitBrand,
+      label: explicitBrand,
+      isIdentified: true,
+    };
+  }
+
+  const rawDisplay = String(item.displayName ?? item.name ?? "").trim();
+  const trailingMatch = rawDisplay.match(/\s*\[([^\]]+)\]\s*$/);
+  const bracketBrand = trailingMatch?.[1]?.trim();
+  if (bracketBrand) {
+    return {
+      brandName: bracketBrand,
+      label: bracketBrand,
+      isIdentified: true,
+    };
+  }
+
+  return {
+    brandName: undefined,
+    label: "Brand not identified",
+    isIdentified: false,
+  };
+}
+
 export function findPairResultForPair(
   pairResults: PairResult[],
   first: Medication,
   second: Medication,
 ): PairResult | undefined {
+  const firstKey = getMedicationSelectionKey(first);
+  const secondKey = getMedicationSelectionKey(second);
+
+  const byKey = pairResults.find(
+    (pair) =>
+      pair.firstSelectionKey &&
+      pair.secondSelectionKey &&
+      ((pair.firstSelectionKey === firstKey &&
+        pair.secondSelectionKey === secondKey) ||
+        (pair.firstSelectionKey === secondKey &&
+          pair.secondSelectionKey === firstKey)),
+  );
+  if (byKey) {
+    return byKey;
+  }
+
   return pairResults.find(
     (pair) =>
       (pair.firstMedicationRxNormCui === first.rxNormCui &&
@@ -98,4 +175,23 @@ export function getRiskLevelBadgeClass(risk: RiskLevel): string {
 
 export function cn(...classes: (string | boolean | undefined | null)[]): string {
   return classes.filter(Boolean).join(" ");
+}
+
+/**
+ * Validates that an external URL uses an explicit http: or https: protocol.
+ * Returns undefined for javascript:, data:, relative, or malformed URLs.
+ */
+export function safeHttpUrl(url?: string | null): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }

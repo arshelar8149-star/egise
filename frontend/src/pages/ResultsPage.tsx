@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
-import { findPairResultForPair, generateUniquePairs } from "../lib/utils";
+import {
+  findPairResultForPair,
+  generateUniquePairs,
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../lib/utils";
 import { parseRxNormConcept } from "../lib/rxNormParser";
 import { VIEW_ROUTES } from "../lib/navigation";
-import type { ActiveView, Medication, PairResult } from "../types";
+import type {
+  ActiveView,
+  DuplicateIngredientFinding,
+  Medication,
+  PairResult,
+} from "../types";
 
 import DosageFormVisual from "../components/common/DosageFormVisual";
 import InteractionMatrix from "../components/matrix/InteractionMatrix";
 import InteractionNetwork from "../components/network/InteractionNetwork";
 import AnalysisMetrics from "../components/results/AnalysisMetrics";
+import DuplicateIngredientsCard from "../components/results/DuplicateIngredientsCard";
 import InteractionDetailsModal from "../components/results/InteractionDetailsModal";
 import PairCard from "../components/results/PairCard";
 
@@ -15,6 +27,7 @@ type ResultsPageProps = {
   selectedMedications: Medication[];
   pairResults: PairResult[];
   twosidesCount: number;
+  duplicateIngredients?: DuplicateIngredientFinding[];
   onNavigate: (view: ActiveView) => void;
   initialTab?: ResultTab;
   hasAnalyzed?: boolean;
@@ -43,6 +56,7 @@ export default function ResultsPage({
   selectedMedications,
   pairResults,
   twosidesCount,
+  duplicateIngredients = [],
   onNavigate,
   initialTab,
   hasAnalyzed = false,
@@ -289,12 +303,18 @@ export default function ResultsPage({
           ANALYSIS METRICS OR UNANALYSED NOTICE
       ========================================================= */}
       {hasAnalyzed ? (
-        <AnalysisMetrics
-          medicationCount={medicationCount}
-          pairCount={pairCount}
-          pairResults={pairResults}
-          twosidesCount={twosidesCount}
-        />
+        <>
+          <AnalysisMetrics
+            medicationCount={medicationCount}
+            pairCount={pairCount}
+            pairResults={pairResults}
+            twosidesCount={twosidesCount}
+          />
+          <DuplicateIngredientsCard
+            duplicateIngredients={duplicateIngredients}
+            hasAnalyzed={hasAnalyzed}
+          />
+        </>
       ) : (
         <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-sm">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -507,7 +527,7 @@ export default function ResultsPage({
 
                   return (
                     <PairCard
-                      key={`${pair.first.rxNormCui}-${pair.second.rxNormCui}`}
+                      key={`${getMedicationSelectionKey(pair.first)}:::${getMedicationSelectionKey(pair.second)}`}
                       pair={pair}
                       pairResult={pairResult}
                       onOpenDetails={handleOpenDetails}
@@ -731,7 +751,10 @@ export default function ResultsPage({
 
             <div className="grid gap-4 md:grid-cols-2">
               {selectedMedications.map((drug) => {
-                const parsed = parseRxNormConcept(drug.name);
+                const selectionKey = getMedicationSelectionKey(drug);
+                const genericProductName = getCleanGenericProductName(drug.name);
+                const brandState = getBrandDisplayState(drug);
+                const parsed = parseRxNormConcept(genericProductName);
                 const dosageForm = drug.dosageForm || parsed.dosageForm;
                 const route = drug.route || parsed.route;
                 const strength = drug.strength || parsed.strength;
@@ -740,17 +763,23 @@ export default function ResultsPage({
 
                 const involvedPairs = pairResults.filter(
                   (p) =>
-                    p.firstMedicationRxNormCui === drug.rxNormCui ||
-                    p.secondMedicationRxNormCui === drug.rxNormCui,
+                    (p.firstSelectionKey && p.firstSelectionKey === selectionKey) ||
+                    (p.secondSelectionKey && p.secondSelectionKey === selectionKey) ||
+                    (!p.firstSelectionKey &&
+                      (p.firstMedicationRxNormCui === drug.rxNormCui ||
+                        p.secondMedicationRxNormCui === drug.rxNormCui)),
                 );
 
                 const firstMatchingPair = involvedPairs[0];
 
                 const mappedIngredients =
-                  firstMatchingPair?.firstMedicationRxNormCui ===
-                  drug.rxNormCui
-                    ? firstMatchingPair?.firstMedicationIngredients
-                    : firstMatchingPair?.secondMedicationIngredients;
+                  firstMatchingPair?.firstSelectionKey
+                    ? firstMatchingPair.firstSelectionKey === selectionKey
+                      ? firstMatchingPair.firstMedicationIngredients
+                      : firstMatchingPair.secondMedicationIngredients
+                    : firstMatchingPair?.firstMedicationRxNormCui === drug.rxNormCui
+                      ? firstMatchingPair?.firstMedicationIngredients
+                      : firstMatchingPair?.secondMedicationIngredients;
 
                 const ddinterCount = involvedPairs.filter((p) =>
                   Boolean(p.ddinterInteraction),
@@ -762,7 +791,7 @@ export default function ResultsPage({
 
                 return (
                   <div
-                    key={drug.rxNormCui}
+                    key={selectionKey}
                     className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm"
                   >
                     <div>
@@ -779,15 +808,27 @@ export default function ResultsPage({
                         </div>
 
                         <span className="font-mono text-xs text-[var(--egise-text-muted)]">
-                          CUI:{" "}
+                          {drug.conceptType === "SBD" ? "SBD CUI" : "CUI"}:{" "}
                           <strong className="text-[var(--egise-primary)]">
                             {drug.rxNormCui}
                           </strong>
                         </span>
                       </div>
 
-                      <h3 className="mt-3 text-sm font-semibold text-[var(--egise-text)] break-words">
-                        {drug.name}
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        {brandState.isIdentified ? (
+                          <span className="inline-flex items-center rounded-md border border-[var(--egise-primary)]/25 bg-[var(--egise-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--egise-primary)]">
+                            Brand: {brandState.label}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">
+                            {brandState.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="mt-2 text-sm font-semibold text-[var(--egise-text)] break-words">
+                        {genericProductName}
                       </h3>
 
                       <div className="mt-2 flex flex-wrap gap-2 text-xs">

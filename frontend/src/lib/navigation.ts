@@ -1,5 +1,6 @@
 import type {
   ActiveView,
+  DuplicateIngredientFinding,
   InteractionResult,
   Medication,
   PairResult,
@@ -212,6 +213,8 @@ const RESULTS_SESSION_KEY = "egise_active_results";
 export type StoredSessionResults = {
   pairResults: PairResult[];
   interactionResults: InteractionResult[];
+  duplicateIngredients?: DuplicateIngredientFinding[];
+  analyzedMedications?: Medication[];
   hasAnalyzed: boolean;
 };
 
@@ -250,12 +253,16 @@ export function saveResultsSession(
   pairResults: PairResult[],
   interactionResults: InteractionResult[],
   hasAnalyzed: boolean,
+  duplicateIngredients: DuplicateIngredientFinding[] = [],
+  analyzedMedications: Medication[] = [],
 ): void {
   if (typeof window === "undefined" || !window.sessionStorage) return;
   try {
     const payload: StoredSessionResults = {
       pairResults,
       interactionResults,
+      duplicateIngredients,
+      analyzedMedications,
       hasAnalyzed,
     };
     sessionStorage.setItem(RESULTS_SESSION_KEY, JSON.stringify(payload));

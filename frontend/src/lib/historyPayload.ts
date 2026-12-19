@@ -28,6 +28,33 @@ export function buildHistoryPayload(
       rxNormCui: String(m.rxNormCui || "").trim(),
       name: String(m.name || "").trim(),
     };
+    if (m.rxAui && m.rxAui.trim()) {
+      item.rxAui = m.rxAui.trim();
+    }
+    if (m.canonicalRxNormCui && m.canonicalRxNormCui.trim()) {
+      item.canonicalRxNormCui = m.canonicalRxNormCui.trim();
+    }
+    if (m.identifierNamespace) {
+      item.identifierNamespace = m.identifierNamespace;
+    }
+    if (m.conceptType) {
+      item.conceptType = m.conceptType;
+    }
+    if (m.selectedBrand && m.selectedBrand.trim()) {
+      item.selectedBrand = m.selectedBrand.trim();
+    }
+    if (Array.isArray(m.brandNames) && m.brandNames.length > 0) {
+      item.brandNames = m.brandNames;
+    }
+    if (m.sbdRxNormCui && m.sbdRxNormCui.trim()) {
+      item.sbdRxNormCui = m.sbdRxNormCui.trim();
+    }
+    if (m.sbdRxAui && m.sbdRxAui.trim()) {
+      item.sbdRxAui = m.sbdRxAui.trim();
+    }
+    if (m.scdRxNormCui && m.scdRxNormCui.trim()) {
+      item.scdRxNormCui = m.scdRxNormCui.trim();
+    }
     if (m.genericName && m.genericName.trim()) {
       item.genericName = m.genericName.trim();
     }
@@ -158,13 +185,32 @@ export function buildHistoryPayload(
 export function mapHistoryMedicationToMedication(
   item: HistoryMedicationItem,
 ): Medication {
-  const parsed = parseRxNormConcept(item.name);
+  const cleanGenericProductName =
+    item.name.replace(/\s*\[([^\]]+)\]\s*$/, "").trim() || item.name;
+  const parsed = parseRxNormConcept(cleanGenericProductName);
+  const bracketBrand = item.name.match(/\s*\[([^\]]+)\]\s*$/)?.[1]?.trim();
+  const selectedBrand = item.selectedBrand?.trim() || bracketBrand || undefined;
+  const conceptType =
+    item.conceptType ?? (selectedBrand ? "SBD" : undefined);
+  const identifierNamespace = item.identifierNamespace ?? "unknown";
 
   return {
-    name: item.name,
+    name: cleanGenericProductName,
     genericName: item.genericName,
-    classification: "RxNorm Clinical Drug",
+    classification:
+      conceptType === "SBD" ? "RxNorm Branded Drug" : "RxNorm Clinical Drug",
     rxNormCui: item.rxNormCui,
+    rxAui: item.rxAui,
+    canonicalRxNormCui: item.canonicalRxNormCui,
+    identifierNamespace,
+    identifierSource: "history_record",
+    conceptType,
+    selectedBrand,
+    brandNames: item.brandNames,
+    sbdRxNormCui: item.sbdRxNormCui,
+    sbdRxAui: item.sbdRxAui,
+    scdRxNormCui: item.scdRxNormCui,
+    selectionKey: `${conceptType ?? ""}:${identifierNamespace}:${item.rxNormCui}:${selectedBrand ?? ""}`,
     dosageForm: item.dosageForm || parsed.dosageForm,
     dosageFormCategory: parsed.dosageFormCategory,
     route: parsed.route,

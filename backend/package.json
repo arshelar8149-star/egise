@@ -3,13 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "backup:dry-run": "tsx src/scripts/backupMigrationCollections.ts",
+    "backup:staging-dry-run": "tsx src/scripts/backupMigrationCollections.ts --staging",
     "backup": "tsx src/scripts/backupMigrationCollections.ts",
+    "backup:staging": "tsx src/scripts/backupMigrationCollections.ts --staging",
+    "backup:all": "tsx src/scripts/backupMigrationCollections.ts --include-staging",
     "restore": "tsx src/scripts/restoreMigrationCollections.ts",
+    "restore:staging": "tsx src/scripts/restoreMigrationCollections.ts --staging",
+    "restore:sandbox:up": "docker compose -f ../docker-compose.restore-test.yml up -d",
+    "restore:sandbox:down": "docker compose -f ../docker-compose.restore-test.yml down -v",
     "test:lookup": "tsx src/scripts/testDrugLookupCompatibility.ts",
     "test:backup-hardening": "tsx src/scripts/testBackupRestoreHardening.ts",
     "test:backup-collision": "tsx src/scripts/testBackupCollision.ts",
@@ -21,16 +30,31 @@
     "test:phase4b-drug-info": "tsx src/scripts/testPhase4BDrugInformation.ts",
     "test:step5": "tsx ../tests/testStep5EvidenceQuality.ts",
     "test:search-regex": "tsx src/scripts/testMedicationSearchRegex.ts",
-    "test:auth-validation": "tsx src/scripts/testAuthValidation.ts"
+    "test:auth-validation": "tsx src/scripts/testAuthValidation.ts",
+    "test:phase1": "tsx src/scripts/testPhase1IdentifierResolution.ts",
+    "test:phase2": "tsx src/scripts/testPhase2DuplicateIngredients.ts",
+    "test:phase21": "tsx src/scripts/testPhase21BrandIntegration.ts",
+    "test:collisions": "tsx src/scripts/testCollisionRegistry.ts",
+    "test:rxnorm-dec2026": "tsx src/scripts/testDec2026RxNormMapping.ts",
+    "test:staging-migration": "tsx src/scripts/testStagingMigrationImprovements.ts",
+    "test:import-rxnorm-staging": "tsx src/scripts/testImportRxNormStagingSafety.ts",
+    "test:import-rxnorm-ingredients-staging": "tsx src/scripts/testImportRxNormIngredientsStagingSafety.ts",
+    "test:import-rxnorm-ingredient-catalog-staging": "tsx src/scripts/testImportRxNormIngredientCatalogStagingSafety.ts",
+    "test:import-rxnorm-combined-pipeline": "tsx src/scripts/testImportRxNormCombinedPipeline.ts",
+    "test:staging-backup-restore": "tsx src/scripts/testStagingBackupAndRestore.ts",
+    "test:drug-classifications": "tsx src/scripts/testDrugClassifications.ts",
+    "test:phase18-classifications": "tsx src/scripts/testPhase18ClassificationsRead.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.0.0",
+    "express-rate-limit": "^8.7.6",
     "fast-xml-parser": "^5.11.2",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.0.0"
+    "mongoose": "^9.13.6"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

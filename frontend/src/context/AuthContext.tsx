@@ -6,7 +6,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getMeApi, loginApi, registerApi, updateProfileApi } from "../api/client";
+import {
+  ApiError,
+  getMeApi,
+  loginApi,
+  registerApi,
+  updateProfileApi,
+} from "../api/client";
 import {
   getStoredToken,
   removeStoredToken,
@@ -39,10 +45,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getMeApi(token);
       setUser(response.user);
-    } catch {
-      // Invalid or expired token: clear stored credentials gracefully
-      removeStoredToken();
-      setUser(null);
+    } catch (error) {
+      // Only clear stored credentials on explicit auth rejection (401/403);
+      // preserve token across transient offline/5xx/cold-start failures.
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        removeStoredToken();
+        setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -83,9 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getMeApi(token);
       setUser(response.user);
-    } catch {
-      removeStoredToken();
-      setUser(null);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        removeStoredToken();
+        setUser(null);
+      }
     }
   }, []);
 

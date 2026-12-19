@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "../../context/AuthContext";
 import { VIEW_ROUTES } from "../../lib/navigation";
 import type { ActiveView, Medication } from "../../types";
@@ -20,10 +21,39 @@ export default function Navbar({
   theme,
   onToggleTheme,
 }: NavbarProps) {
-  const { isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
+  const userInitial = user?.name?.trim().charAt(0).toUpperCase() || "U";
+  const accountLabel = user?.name?.trim() ? `Account (${user.name.trim()})` : "Account";
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [drawerTop, setDrawerTop] = useState(61);
+  const headerRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Measure the pinned header height so the portaled mobile drawer always opens directly below it
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    function updateDrawerTop() {
+      const bottom = Math.round(
+        headerRef.current?.getBoundingClientRect().bottom ?? 61,
+      );
+      setDrawerTop(Math.max(0, bottom));
+    }
+
+    updateDrawerTop();
+    if (drawerRef.current) {
+      drawerRef.current.scrollTop = 0;
+    }
+
+    window.addEventListener("resize", updateDrawerTop);
+    window.addEventListener("scroll", updateDrawerTop, { passive: true });
+
+    return () => {
+      window.removeEventListener("resize", updateDrawerTop);
+      window.removeEventListener("scroll", updateDrawerTop);
+    };
+  }, [mobileMenuOpen]);
 
   // Prevent background page scrolling while the mobile drawer is open
   useEffect(() => {
@@ -120,7 +150,11 @@ export default function Navbar({
   }
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-[var(--egise-border)] bg-[var(--egise-card)]/95 backdrop-blur-md">
+    <>
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-40 w-full border-b border-[var(--egise-border)] bg-[var(--egise-card)]/95 backdrop-blur-md"
+      >
       <div className="mx-auto flex w-full max-w-[1720px] items-center justify-between px-3 py-2 sm:px-5 lg:px-4 xl:px-5 2xl:px-6">
         {/* Brand */}
         <a
@@ -267,7 +301,7 @@ export default function Navbar({
           {/* Authentication actions */}
           {isAuthenticated ? (
             <>
-              {/* Circular user avatar displaying only the letter S */}
+              {/* Circular user avatar displaying authenticated user's initial */}
               <a
                 href={VIEW_ROUTES.dashboard}
                 onClick={(e) => {
@@ -279,10 +313,10 @@ export default function Navbar({
                     ? "ring-2 ring-[var(--egise-primary)] ring-offset-2 ring-offset-[var(--egise-card)]"
                     : ""
                 }`}
-                aria-label="Account"
-                title="Account"
+                aria-label={accountLabel}
+                title={accountLabel}
               >
-                S
+                {userInitial}
               </a>
 
               {/* Log Out button */}
@@ -408,25 +442,34 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Mobile drawer and backdrop */}
-      {mobileMenuOpen && (
-        <>
-          {/* Backdrop overlay */}
-          <div
-            className="fixed inset-0 top-[3.75rem] z-30 bg-black/40 backdrop-blur-xs xl:hidden"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
+      </header>
 
-          {/* Mobile drawer: cleanly scrollable without duplicate Analyzer CTA */}
-          <div
-            ref={drawerRef}
-            id="mobile-navigation-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation menu"
-            className="relative z-40 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 xl:hidden"
-          >
+      {/* Mobile drawer and backdrop rendered via portal outside <header> so backdrop-blur cannot trap fixed positioning */}
+      {mobileMenuOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            {/* Backdrop overlay */}
+            <div
+              className="fixed inset-x-0 bottom-0 z-40 bg-black/40 backdrop-blur-xs xl:hidden"
+              style={{ top: `${drawerTop}px` }}
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+
+            {/* Mobile drawer: fixed directly below the pinned header, independently scrollable */}
+            <div
+              ref={drawerRef}
+              id="mobile-navigation-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              className="fixed inset-x-0 z-40 overflow-y-auto overscroll-contain border-t border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-4 shadow-xl xl:hidden"
+              style={{
+                top: `${drawerTop}px`,
+                maxHeight: `calc(100dvh - ${drawerTop}px)`,
+              }}
+            >
             <div className="space-y-1">
               {navItems.map((item) => {
                 const isActive = currentView === item.id;
@@ -533,11 +576,11 @@ export default function Navbar({
                         handleSelect("dashboard");
                       }}
                       className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-md p-1"
-                      aria-label="Account"
-                      title="Account"
+                      aria-label={accountLabel}
+                      title={accountLabel}
                     >
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--egise-primary)] text-xs font-bold text-white">
-                        S
+                        {userInitial}
                       </span>
                     </a>
                     <button
@@ -576,10 +619,11 @@ export default function Navbar({
                   </div>
                 )}
               </div>
+              </div>
             </div>
-          </div>
-        </>
-      )}
-    </header>
+          </>,
+          document.body,
+        )}
+    </>
   );
 }

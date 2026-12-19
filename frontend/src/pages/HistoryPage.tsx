@@ -8,6 +8,11 @@ import {
   getHistoryRecordDisplaySeverity,
   getHistorySeverityBreakdown,
 } from "../lib/historyPayload";
+import {
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../lib/utils";
 import type {
   ActiveView,
   HistoryRecord,
@@ -90,19 +95,35 @@ function HistoryRecordCard({
             Medications Analyzed ({record.medications.length})
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {record.medications.map((med) => (
-              <div
-                key={med.rxNormCui}
-                className="inline-flex max-w-full flex-col rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] px-3 py-1.5 text-xs text-[var(--egise-text)] shadow-2xs"
-              >
-                <span className="font-semibold truncate">{med.name}</span>
-                {(med.genericName || med.dosageForm) && (
-                  <span className="text-xs text-[var(--egise-text-muted)] truncate">
-                    {[med.genericName, med.dosageForm].filter(Boolean).join(" • ")}
-                  </span>
-                )}
-              </div>
-            ))}
+            {record.medications.map((med, idx) => {
+              const brandState = getBrandDisplayState(med);
+              const genericProductName = getCleanGenericProductName(med.name);
+              const medKey = getMedicationSelectionKey(med);
+              return (
+                <div
+                  key={`${medKey}-${idx}`}
+                  className="inline-flex max-w-full flex-col rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] px-3 py-1.5 text-xs text-[var(--egise-text)] shadow-2xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {brandState.isIdentified ? (
+                      <span className="rounded bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)]">
+                        Brand: {brandState.label}
+                      </span>
+                    ) : (
+                      <span className="rounded border border-[var(--egise-border)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--egise-text-muted)]">
+                        {brandState.label}
+                      </span>
+                    )}
+                    <span className="font-semibold truncate">{genericProductName}</span>
+                  </div>
+                  {(med.genericName || med.dosageForm) && (
+                    <span className="mt-0.5 text-xs text-[var(--egise-text-muted)] truncate">
+                      {[med.genericName, med.dosageForm].filter(Boolean).join(" • ")}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 

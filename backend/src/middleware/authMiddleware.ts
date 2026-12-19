@@ -42,6 +42,13 @@ export async function requireAuth(
   try {
     const payload = verifyToken(token);
 
+    if (!/^[0-9a-fA-F]{24}$/.test(payload.userId)) {
+      response.status(401).json({
+        message: "Invalid authentication token.",
+      });
+      return;
+    }
+
     const user = await UserModel.findById(payload.userId)
       .select("_id name email createdAt updatedAt")
       .lean();
@@ -77,7 +84,10 @@ export async function requireAuth(
       return;
     }
 
-    console.error("Authentication middleware error:", error);
+    console.error(
+      "Authentication middleware error:",
+      error instanceof Error ? error.message : "Unknown authentication error",
+    );
     response.status(401).json({
       message: "Authentication failed.",
     });

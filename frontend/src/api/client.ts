@@ -1,5 +1,5 @@
 import { getStoredToken } from "../lib/authStorage";
-import { getApiBaseUrl } from "../lib/utils";
+import { getApiBaseUrl, getMedicationSelectionKey } from "../lib/utils";
 import type {
   AnalysisResponse,
   AuthResponse,
@@ -7,8 +7,12 @@ import type {
   DosageFormCategory,
   DrugSearchResult,
   HistoryRecord,
+  IdentifierNamespace,
+  IdentifierSource,
   LoginCredentials,
+  MappingDiagnostics,
   MeResponse,
+  Medication,
   PaginatedHistoryResponse,
   RegisterData,
   SaveHistoryResponse,
@@ -31,6 +35,13 @@ export type DrugClassificationItem = {
   system: string;
   code?: string;
   sourceUrl?: string;
+  classType?: "EPC" | "MOA" | "PE" | "VA";
+  sourceName?: string;
+  rela?: string;
+  ingredientRxNormCui?: string;
+  ingredientName?: string;
+  sourceVersion?: string;
+  attribution?: string;
 };
 
 export type EvidenceSourceReference = {
@@ -63,6 +74,7 @@ export type DrugInformation = {
   synonyms: string[];
   classification?: string | string[];
   classifications?: DrugClassificationItem[];
+  classificationAttribution?: string;
   sideEffects?: (string | DrugEvidenceSection)[];
   precautions?: (string | DrugEvidenceSection)[];
   activeIngredients?: Array<{
@@ -71,6 +83,8 @@ export type DrugInformation = {
   }>;
   rxNormCui?: string;
   rxAui?: string;
+  canonicalRxNormCui?: string;
+  identifierNamespace?: IdentifierNamespace;
   dosageForm?: string;
   dosageFormCategory?: DosageFormCategory;
   route?: string;
@@ -88,6 +102,7 @@ export type DrugInformation = {
     sourceLastUpdatedAt?: string;
   }[];
   isActive?: boolean;
+  mappingDiagnostics?: MappingDiagnostics;
 };
 
 export async function searchDrugs(
@@ -140,6 +155,11 @@ export async function searchDrugs(
 
 export async function getDrugInformation(
   rxNormCui: string,
+  options?: {
+    namespace?: IdentifierNamespace;
+    source?: IdentifierSource;
+    name?: string;
+  },
 ): Promise<DrugInformation> {
   const trimmed = rxNormCui.trim();
 
@@ -148,7 +168,18 @@ export async function getDrugInformation(
   }
 
   const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/api/drugs/${encodeURIComponent(trimmed)}`;
+  const params = new URLSearchParams();
+  if (options?.namespace && options.namespace !== "unknown") {
+    params.set("namespace", options.namespace);
+  }
+  if (options?.source) {
+    params.set("source", options.source);
+  }
+  if (options?.name) {
+    params.set("name", options.name);
+  }
+  const querySuffix = params.toString() ? `?${params.toString()}` : "";
+  const url = `${baseUrl}/api/drugs/${encodeURIComponent(trimmed)}${querySuffix}`;
 
   try {
     const response = await fetch(url, {
@@ -175,6 +206,12 @@ export async function getDrugInformation(
 
     return (await response.json()) as DrugInformation;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -189,6 +226,8 @@ export async function getDrugInformation(
 
 export async function checkInteractions(
   rxNormCuis: string[],
+  medications?: Medication[],
+  signal?: AbortSignal,
 ): Promise<AnalysisResponse> {
   if (!rxNormCuis || rxNormCuis.length < 2) {
     throw new ApiError(
@@ -199,6 +238,37 @@ export async function checkInteractions(
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}/api/interactions/check`;
 
+  const requestBody: {
+    rxNormCuis: string[];
+    medications?: Array<{
+      rxNormCui: string;
+      rxAui?: string;
+      identifierNamespace?: IdentifierNamespace;
+      identifierSource?: IdentifierSource;
+      name?: string;
+      conceptType?: "SCD" | "SBD";
+      selectedBrand?: string;
+      sbdRxNormCui?: string;
+      scdRxNormCui?: string;
+      selectionKey?: string;
+    }>;
+  } = { rxNormCuis };
+
+  if (Array.isArray(medications) && medications.length > 0) {
+    requestBody.medications = medications.map((m) => ({
+      rxNormCui: m.rxNormCui,
+      rxAui: m.rxAui,
+      identifierNamespace: m.identifierNamespace,
+      identifierSource: m.identifierSource,
+      name: m.name,
+      conceptType: m.conceptType,
+      selectedBrand: m.selectedBrand,
+      sbdRxNormCui: m.sbdRxNormCui,
+      scdRxNormCui: m.scdRxNormCui,
+      selectionKey: getMedicationSelectionKey(m),
+    }));
+  }
+
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -206,7 +276,8 @@ export async function checkInteractions(
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      body: JSON.stringify({ rxNormCuis }),
+      body: JSON.stringify(requestBody),
+      signal,
     });
 
     if (!response.ok) {
@@ -229,6 +300,12 @@ export async function checkInteractions(
 
     return data;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -283,6 +360,12 @@ export async function registerApi(data: RegisterData): Promise<AuthResponse> {
 
     return (await response.json()) as AuthResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -322,6 +405,12 @@ export async function loginApi(credentials: LoginCredentials): Promise<AuthRespo
 
     return (await response.json()) as AuthResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -360,6 +449,12 @@ export async function getMeApi(token: string): Promise<MeResponse> {
 
     return (await response.json()) as MeResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -410,6 +505,12 @@ export async function updateProfileApi(
 
     return (await response.json()) as UpdateProfileResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -462,6 +563,12 @@ export async function saveHistoryApi(
 
     return (await response.json()) as SaveHistoryResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -513,6 +620,12 @@ export async function getHistoryApi(
 
     return (await response.json()) as PaginatedHistoryResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -567,6 +680,12 @@ export async function getHistoryRecordApi(
 
     return (await response.json()) as HistoryRecord;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -621,6 +740,12 @@ export async function deleteHistoryApi(
 
     return (await response.json()) as { message: string };
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }

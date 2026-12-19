@@ -1,10 +1,48 @@
-import { InferSchemaType, Schema, model } from "mongoose";
+import { InferSchemaType, Schema, Types, model } from "mongoose";
 
 const medicationItemSchema = new Schema(
   {
     rxNormCui: {
       type: String,
       required: true,
+      trim: true,
+    },
+    rxAui: {
+      type: String,
+      trim: true,
+    },
+    canonicalRxNormCui: {
+      type: String,
+      trim: true,
+    },
+    identifierNamespace: {
+      type: String,
+      enum: ["rxcui", "rxaui", "unknown"],
+      trim: true,
+    },
+    conceptType: {
+      type: String,
+      enum: ["SCD", "SBD"],
+      trim: true,
+    },
+    selectedBrand: {
+      type: String,
+      trim: true,
+    },
+    brandNames: {
+      type: [String],
+      default: undefined,
+    },
+    sbdRxNormCui: {
+      type: String,
+      trim: true,
+    },
+    sbdRxAui: {
+      type: String,
+      trim: true,
+    },
+    scdRxNormCui: {
+      type: String,
       trim: true,
     },
     name: {
@@ -92,7 +130,7 @@ interactionHistorySchema.index({ userId: 1, createdAt: -1 });
 export type InteractionHistoryDocument = InferSchemaType<
   typeof interactionHistorySchema
 > & {
-  _id: Schema.Types.ObjectId;
+  _id: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 };

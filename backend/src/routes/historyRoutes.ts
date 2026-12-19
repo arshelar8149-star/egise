@@ -181,6 +181,35 @@ historyRouter.post(
         cleanedMedications.push({
           rxNormCui,
           name,
+          rxAui: med.rxAui ? String(med.rxAui).trim() : undefined,
+          canonicalRxNormCui: med.canonicalRxNormCui
+            ? String(med.canonicalRxNormCui).trim()
+            : undefined,
+          identifierNamespace:
+            med.identifierNamespace === "rxcui" ||
+            med.identifierNamespace === "rxaui" ||
+            med.identifierNamespace === "unknown"
+              ? med.identifierNamespace
+              : undefined,
+          conceptType:
+            med.conceptType === "SCD" || med.conceptType === "SBD"
+              ? med.conceptType
+              : undefined,
+          selectedBrand: med.selectedBrand
+            ? String(med.selectedBrand).trim()
+            : undefined,
+          brandNames: Array.isArray(med.brandNames)
+            ? med.brandNames
+                .map((b: unknown) => String(b ?? "").trim())
+                .filter(Boolean)
+            : undefined,
+          sbdRxNormCui: med.sbdRxNormCui
+            ? String(med.sbdRxNormCui).trim()
+            : undefined,
+          sbdRxAui: med.sbdRxAui ? String(med.sbdRxAui).trim() : undefined,
+          scdRxNormCui: med.scdRxNormCui
+            ? String(med.scdRxNormCui).trim()
+            : undefined,
           genericName: med.genericName ? String(med.genericName).trim() : undefined,
           dosageForm: med.dosageForm ? String(med.dosageForm).trim() : undefined,
         });
@@ -268,7 +297,7 @@ historyRouter.post(
         userId: new mongoose.Types.ObjectId(userId),
         medications: cleanedMedications,
         pairCount: parsedPairCount,
-        highestSeverity,
+        highestSeverity: highestSeverity as AllowedSeverity,
         severityCounts: cleanedSeverityCounts,
         summaryPairs: cleanedSummaryPairs,
       });

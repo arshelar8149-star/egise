@@ -259,7 +259,7 @@ authRouter.patch(
       const updatedUser = await UserModel.findByIdAndUpdate(
         authUser.id,
         { name: trimmedName },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       )
         .select("_id name email createdAt updatedAt")
         .lean();

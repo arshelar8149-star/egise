@@ -19,10 +19,68 @@ export type DosageFormCategory =
   | "Lozenge"
   | "Other";
 
+export type IdentifierNamespace = "rxcui" | "rxaui" | "unknown";
+
+export type IdentifierSource =
+  | "rxnorm_catalog"
+  | "rxnorm_cui_explicit"
+  | "rxnorm_aui_explicit"
+  | "history_record"
+  | "url_param"
+  | "api_request"
+  | "test_fixture";
+
+export type DatabaseIdentifierStage =
+  | "stage0_legacy_rxaui"
+  | "stage3_canonical_rxcui";
+
+export type AmbiguousCollisionCandidate = {
+  namespace: "rxcui" | "rxaui";
+  displayName: string;
+  canonicalRxNormCui?: string;
+  legacyRxAui?: string;
+  ingredientNames?: string[];
+};
+
+export type MappingDiagnostics = {
+  databaseStage: DatabaseIdentifierStage;
+  totalRequestedMedications: number;
+  resolvedCount: number;
+  unmappedDrugIdentifiers: string[];
+  unmappedIngredientIdentifiers: string[];
+  ambiguousIdentifiers: Array<{
+    identifier: string;
+    requestedNamespace: IdentifierNamespace;
+    requestedSource: IdentifierSource;
+    reason: string;
+    candidates: AmbiguousCollisionCandidate[];
+  }>;
+  resolvedViaLegacyRxAui: string[];
+  duplicateCanonicalDrugGroups: Array<{
+    canonicalDrugRxNormCui: string;
+    requestedIdentifiers: string[];
+  }>;
+  ddinterUnmappedIngredientNames: string[];
+  twosidesCanonicalOnlyEnforced: boolean;
+  selfPairsExcludedCount: number;
+};
+
 export type Medication = {
   name: string;
   classification: string;
   rxNormCui: string;
+  rxAui?: string;
+  canonicalRxNormCui?: string;
+  identifierNamespace?: IdentifierNamespace;
+  identifierSource?: IdentifierSource;
+  conceptType?: "SCD" | "SBD";
+  selectedBrand?: string;
+  brandNames?: string[];
+  sbdRxNormCui?: string;
+  sbdRxAui?: string;
+  scdRxNormCui?: string;
+  scdStorageRxNormCui?: string;
+  selectionKey?: string;
   genericName?: string;
   dosageForm?: string;
   dosageFormCategory?: DosageFormCategory;
@@ -34,7 +92,20 @@ export type DrugSearchResult = {
   _id?: string;
   displayName: string;
   genericName?: string;
+  conceptType?: "SCD" | "SBD";
+  brandName?: string;
+  selectedBrand?: string;
+  brandDisplayName?: string;
+  brandNames?: string[];
+  sbdRxNormCui?: string;
+  sbdRxAui?: string;
+  scdRxNormCui?: string;
+  scdStorageRxNormCui?: string;
   rxNormCui: string;
+  rxAui?: string;
+  canonicalRxNormCui?: string;
+  identifierNamespace?: IdentifierNamespace;
+  identifierSource?: IdentifierSource;
   dosageForm?: string;
   dosageFormCategory?: DosageFormCategory;
   route?: string;
@@ -123,6 +194,10 @@ export type IngredientPairResult = {
 export type PairResult = {
   firstMedicationRxNormCui: string;
   secondMedicationRxNormCui: string;
+  firstSelectionKey?: string;
+  secondSelectionKey?: string;
+  firstSelectedBrand?: string;
+  secondSelectedBrand?: string;
   firstMedicationIngredients: string[];
   secondMedicationIngredients: string[];
 
@@ -131,6 +206,66 @@ export type PairResult = {
   clinicalExplanation?: ClinicalInteractionExplanation;
   ingredientPairResults?: IngredientPairResult[];
   lookupStatus?: "evaluated" | "unmapped_ingredient";
+};
+
+export type DuplicateIngredientMedicationItem = {
+  requestedIdentifier: string;
+  selectionKey?: string;
+  canonicalDrugRxNormCui?: string;
+  legacyDrugRxAui?: string;
+  sbdRxNormCui?: string;
+  scdRxNormCui?: string;
+  conceptType?: "SCD" | "SBD";
+  selectedBrand?: string;
+  displayName: string;
+  genericProductName?: string;
+  genericName?: string;
+  brandLabel?: string;
+  brandStatus?: "identified" | "not_identified";
+  dosageForm?: string;
+  route?: string;
+  strength?: string;
+  isCombinationProduct: boolean;
+  allIngredientRxNormCuis: string[];
+  allIngredientNames: string[];
+  identifierNamespace: IdentifierNamespace;
+};
+
+export type DuplicateIngredientEvidence = {
+  sourceName: "RxNorm";
+  sourceSection: string;
+  ingredientRxNormCui: string;
+  medicationRxNormCuis: string[];
+};
+
+export type DuplicateIngredientFinding = {
+  findingType: "exact_active_ingredient_duplication";
+  equivalenceBasis: "canonical_rxnorm_ingredient_cui";
+  ingredientRxNormCui: string;
+  ingredientRxAui?: string;
+  ingredientName: string;
+  normalizedIngredientName: string;
+  medications: DuplicateIngredientMedicationItem[];
+  medicationCount: number;
+  duplicationDimensions: {
+    multipleBrandsOrProducts: boolean;
+    differentStrengths: boolean;
+    differentDosageForms: boolean;
+    differentRoutes: boolean;
+    involvesCombinationProduct: boolean;
+  };
+  clinicalContextNotice?: string;
+  explanation: string;
+  evidence: DuplicateIngredientEvidence[];
+};
+
+export type DuplicateIngredientSummary = {
+  totalDuplicateGroups: number;
+  totalMedicationsInvolved: number;
+  crossCombinationGroups: number;
+  crossFormOrStrengthGroups: number;
+  therapeuticClassOverlapIncluded: false;
+  findings: DuplicateIngredientFinding[];
 };
 
 export type AnalysisResponse = {
@@ -142,6 +277,9 @@ export type AnalysisResponse = {
   ddinterInteractions?: DDInterInteraction[];
   clinicalExplanations?: ClinicalInteractionExplanation[];
   pairResults?: PairResult[];
+  duplicateIngredients?: DuplicateIngredientFinding[];
+  duplicateIngredientSummary?: DuplicateIngredientSummary;
+  mappingDiagnostics?: MappingDiagnostics;
 };
 
 export type ActiveView =
@@ -232,6 +370,15 @@ export type HistoryPairSeverity = HistorySeverity | "PV Signal";
 
 export type HistoryMedicationItem = {
   rxNormCui: string;
+  rxAui?: string;
+  canonicalRxNormCui?: string;
+  identifierNamespace?: IdentifierNamespace;
+  conceptType?: "SCD" | "SBD";
+  selectedBrand?: string;
+  brandNames?: string[];
+  sbdRxNormCui?: string;
+  sbdRxAui?: string;
+  scdRxNormCui?: string;
   name: string;
   genericName?: string;
   dosageForm?: string;

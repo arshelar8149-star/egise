@@ -9,6 +9,7 @@ import {
 } from "../api/client";
 import DosageFormVisual from "../components/common/DosageFormVisual";
 import { parseRxNormConcept } from "../lib/rxNormParser";
+import { safeHttpUrl } from "../lib/utils";
 import type { DrugSearchResult } from "../types";
 
 type DrugInformationPageProps = {
@@ -46,12 +47,19 @@ export default function DrugInformationPage({
     void loadDrugInformation(cuiToLoad);
   }, [initialRxNormCui]);
 
-  async function loadDrugInformation(rxNormCui: string) {
+  async function loadDrugInformation(
+    rxNormCui: string,
+    provenance?: {
+      namespace?: DrugSearchResult["identifierNamespace"];
+      source?: DrugSearchResult["identifierSource"];
+      name?: string;
+    },
+  ) {
     try {
       setLoadingDetails(true);
       setError(null);
 
-      const information = await getDrugInformation(rxNormCui);
+      const information = await getDrugInformation(rxNormCui, provenance);
 
       setSelectedDrug(information);
       setQuery(information.displayName);
@@ -126,7 +134,11 @@ export default function DrugInformationPage({
   }
 
   function handleSelectDrug(drug: DrugSearchResult) {
-    void loadDrugInformation(drug.rxNormCui);
+    void loadDrugInformation(drug.rxNormCui, {
+      namespace: drug.identifierNamespace,
+      source: drug.identifierSource ?? "rxnorm_catalog",
+      name: drug.displayName,
+    });
   }
 
   function formatDate(value?: string) {
@@ -392,34 +404,12 @@ export default function DrugInformationPage({
             </div>
 
             {/* 1. Drug Classification */}
-            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
-              <SectionHeading title="Drug Classification" />
-
-              {classificationList.length > 0 ? (
-                <div className="mt-3 space-y-2">
-                  {classificationList.map((item, idx) => (
-                    <ClassificationItemView
-                      key={typeof item === "string" ? item : `${item.system}-${item.className}-${idx}`}
-                      item={item}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
-                  <p className="text-sm font-semibold text-[var(--egise-text)]">
-                    Classification Not Available
-                  </p>
-
-                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
-                    Classification information is not available in the indexed data.
-                  </p>
-
-                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
-                    Therapeutic classification has not been inferred from the medication name. This does not indicate that the drug lacks pharmacological action or interaction risk.
-                  </p>
-                </div>
-              )}
-            </div>
+            <DrugClassificationSection
+              key={selectedDrug.rxNormCui || selectedDrug.displayName}
+              classificationList={classificationList}
+              activeIngredients={selectedDrug.activeIngredients}
+              attribution={selectedDrug.classificationAttribution}
+            />
 
             {/* 2. Side Effects */}
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
@@ -551,11 +541,11 @@ export default function DrugInformationPage({
                         </p>
                       )}
 
-                      {source.sourceUrl && (
+                      {safeHttpUrl(source.sourceUrl) && (
                         <a
-                          href={source.sourceUrl}
+                          href={safeHttpUrl(source.sourceUrl)}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="mt-2 inline-block text-xs font-semibold text-[var(--egise-primary)] hover:underline"
                         >
                           View source
@@ -775,6 +765,202 @@ function InformationCell({
   );
 }
 
+function DrugClassificationSection({
+  classificationList,
+  activeIngredients,
+  attribution,
+}: {
+  classificationList: (string | DrugClassificationItem)[];
+  activeIngredients?: Array<{ rxNormCui: string; ingredientName: string }>;
+  attribution?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (classificationList.length === 0) {
+    return (
+      <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+        <SectionHeading title="Drug Classification" />
+        <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+          <p className="text-sm font-semibold text-[var(--egise-text)]">
+            Classification Not Available
+          </p>
+
+          <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+            Classification information is not available in the indexed data.
+          </p>
+
+          <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+            Therapeutic classification has not been inferred from the medication name. This does not indicate that the drug lacks pharmacological action or interaction risk.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const structuredItems = classificationList.filter(
+    (item): item is DrugClassificationItem => typeof item !== "string",
+  );
+  const distinctIngKeys = new Set(
+    structuredItems.map((i) => i.ingredientRxNormCui || "").filter(Boolean),
+  );
+  const isCombination =
+    (activeIngredients && activeIngredients.length > 1) ||
+    distinctIngKeys.size > 1;
+
+  const resolvedAttribution =
+    attribution ||
+    structuredItems.find((i) => i.attribution)?.attribution ||
+    "This product uses publicly available data courtesy of the U.S. National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services.";
+
+  // Build ingredient groups when displaying combination products
+  const ingredientGroups: Array<{
+    key: string;
+    ingredientName: string;
+    ingredientRxNormCui?: string;
+    items: (string | DrugClassificationItem)[];
+  }> = [];
+
+  if (isCombination && structuredItems.length === classificationList.length) {
+    const grouped = new Map<string, DrugClassificationItem[]>();
+    for (const item of structuredItems) {
+      const k = item.ingredientRxNormCui || item.ingredientName || "other";
+      const list = grouped.get(k) ?? [];
+      list.push(item);
+      grouped.set(k, list);
+    }
+
+    const seenKeys = new Set<string>();
+    for (const ing of activeIngredients ?? []) {
+      const k = ing.rxNormCui || ing.ingredientName;
+      seenKeys.add(k);
+      ingredientGroups.push({
+        key: k,
+        ingredientName: ing.ingredientName,
+        ingredientRxNormCui: ing.rxNormCui,
+        items: grouped.get(ing.rxNormCui) ?? [],
+      });
+    }
+    for (const [k, items] of grouped.entries()) {
+      if (!seenKeys.has(k)) {
+        ingredientGroups.push({
+          key: k,
+          ingredientName: items[0]?.ingredientName || k,
+          ingredientRxNormCui: items[0]?.ingredientRxNormCui,
+          items,
+        });
+      }
+    }
+  }
+
+  const MAX_INITIAL_PER_GROUP = isCombination ? 4 : 6;
+
+  function renderLimitedItems(items: (string | DrugClassificationItem)[]) {
+    if (expanded || items.length <= MAX_INITIAL_PER_GROUP) {
+      return items;
+    }
+    const primaryCount = items.filter(
+      (it) =>
+        typeof it !== "string" &&
+        (it.classType === "EPC" || it.classType === "VA"),
+    ).length;
+    const cap = Math.max(MAX_INITIAL_PER_GROUP, primaryCount);
+    return items.slice(0, cap);
+  }
+
+  const hiddenCount = isCombination
+    ? ingredientGroups.reduce(
+        (sum, g) => sum + (g.items.length - renderLimitedItems(g.items).length),
+        0,
+      )
+    : classificationList.length - renderLimitedItems(classificationList).length;
+
+  return (
+    <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionHeading title="Drug Classification" />
+        <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">
+          Priority: FDA EPC → VA → MOA → PE
+        </span>
+      </div>
+
+      {isCombination && ingredientGroups.length > 0 ? (
+        <div className="mt-3 space-y-4">
+          {ingredientGroups.map((group) => {
+            const visible = renderLimitedItems(group.items);
+            return (
+              <div
+                key={group.key}
+                className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)]/50 p-3"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--egise-text)]">
+                    Ingredient: {group.ingredientName}
+                  </span>
+                  {group.ingredientRxNormCui && (
+                    <span className="font-mono text-[10px] text-[var(--egise-text-muted)]">
+                      RxCUI {group.ingredientRxNormCui}
+                    </span>
+                  )}
+                </div>
+
+                {visible.length > 0 ? (
+                  <div className="space-y-2">
+                    {visible.map((item, idx) => (
+                      <ClassificationItemView
+                        key={
+                          typeof item === "string"
+                            ? item
+                            : `${group.key}-${item.classType || item.system}-${item.code || idx}`
+                        }
+                        item={item}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--egise-text-muted)]">
+                    Classification not available for this ingredient.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {renderLimitedItems(classificationList).map((item, idx) => (
+            <ClassificationItemView
+              key={
+                typeof item === "string"
+                  ? item
+                  : `${item.classType || item.system}-${item.code || item.className}-${idx}`
+              }
+              item={item}
+            />
+          ))}
+        </div>
+      )}
+
+      {(hiddenCount > 0 || expanded) && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            className="text-xs font-semibold text-[var(--egise-primary)] hover:underline focus:outline-none"
+          >
+            {expanded
+              ? "Show fewer classifications"
+              : `Show all ${classificationList.length} classifications`}
+          </button>
+        </div>
+      )}
+
+      <p className="mt-3 border-t border-[var(--egise-border)] pt-2.5 text-[11px] leading-4 text-[var(--egise-text-muted)]">
+        {resolvedAttribution}
+      </p>
+    </div>
+  );
+}
+
 function ClassificationItemView({
   item,
 }: {
@@ -788,27 +974,41 @@ function ClassificationItemView({
     );
   }
 
+  const sourceLabel = item.sourceName
+    ? `NLM RxClass / ${item.sourceName}${item.sourceVersion ? ` (${item.sourceVersion})` : ""}`
+    : item.sourceVersion
+      ? `NLM RxClass (${item.sourceVersion})`
+      : undefined;
+
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--egise-primary)]">
-          {item.system}
-        </span>
-        <span className="font-semibold text-[var(--egise-text)]">
-          {item.className}
-        </span>
-        {item.code && (
-          <span className="font-mono text-xs text-[var(--egise-text-muted)]">
-            [{item.code}]
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--egise-primary)]">
+            {item.system}
           </span>
+          <span className="font-semibold text-[var(--egise-text)]">
+            {item.className}
+          </span>
+          {item.code && (
+            <span className="font-mono text-xs text-[var(--egise-text-muted)]">
+              [{item.code}]
+            </span>
+          )}
+        </div>
+
+        {sourceLabel && (
+          <p className="text-[11px] text-[var(--egise-text-muted)]">
+            Source: {sourceLabel}
+          </p>
         )}
       </div>
 
-      {item.sourceUrl && (
+      {safeHttpUrl(item.sourceUrl) && (
         <a
-          href={item.sourceUrl}
+          href={safeHttpUrl(item.sourceUrl)}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex items-center text-xs font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
         >
           View source
@@ -945,11 +1145,11 @@ function EvidenceSectionCard({
               </button>
             )}
 
-            {primarySource.sourceUrl && (
+            {safeHttpUrl(primarySource.sourceUrl) && (
               <a
-                href={primarySource.sourceUrl}
+                href={safeHttpUrl(primarySource.sourceUrl)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
               >
                 View DailyMed label
@@ -977,11 +1177,11 @@ function EvidenceSectionCard({
                       </p>
                     )}
                   </div>
-                  {src.sourceUrl && (
+                  {safeHttpUrl(src.sourceUrl) && (
                     <a
-                      href={src.sourceUrl}
+                      href={safeHttpUrl(src.sourceUrl)}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="font-semibold text-[var(--egise-primary)] hover:underline shrink-0"
                     >
                       View label

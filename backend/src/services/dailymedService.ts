@@ -1,6 +1,10 @@
 import { XMLParser } from "fast-xml-parser";
 import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
-import { RxNormIngredientModel } from "../models/rxNormIngredient.js";
+import {
+  resolveCanonicalIngredientIdentifier,
+  type IdentifierNamespace,
+  type IdentifierSource,
+} from "./rxNormResolutionService.js";
 
 const DAILYMED_BASE_URL =
   "https://dailymed.nlm.nih.gov/dailymed/services/v2";
@@ -45,28 +49,33 @@ const xmlParser = new XMLParser({
   textNodeName: "#text",
 });
 
-function normalizeIngredientName(value: string): string {
-  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
 async function resolveCanonicalIngredient(
   rxNormCui: string,
   ingredientName: string,
+  provenance?: {
+    namespace?: IdentifierNamespace;
+    source?: IdentifierSource;
+  },
 ): Promise<{ rxNormCui: string; ingredientName: string } | undefined> {
-  const normalizedName = normalizeIngredientName(ingredientName);
-  if (normalizedName) {
-    const byName = await RxNormIngredientModel.findOne({
-      normalizedName,
-      isActive: true,
-    }).select("rxNormCui ingredientName").lean();
-    if (byName) return { rxNormCui: byName.rxNormCui, ingredientName: byName.ingredientName };
+  const resolved = await resolveCanonicalIngredientIdentifier({
+    identifier: rxNormCui,
+    ingredientName,
+    namespace: provenance?.namespace,
+    source: provenance?.source,
+  });
+
+  if (
+    resolved.status === "resolved" &&
+    resolved.canonicalIngredientRxNormCui &&
+    resolved.ingredientName
+  ) {
+    return {
+      rxNormCui: resolved.canonicalIngredientRxNormCui,
+      ingredientName: resolved.ingredientName,
+    };
   }
 
-  const byCui = await RxNormIngredientModel.findOne({
-    rxNormCui: rxNormCui.trim(),
-    isActive: true,
-  }).select("rxNormCui ingredientName").lean();
-  return byCui ? { rxNormCui: byCui.rxNormCui, ingredientName: byCui.ingredientName } : undefined;
+  return undefined;
 }
 
 /**

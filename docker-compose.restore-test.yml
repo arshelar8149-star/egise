@@ -1,0 +1,15 @@
+services:
+  mongo-restore-test:
+    image: mongo:8
+    container_name: aegis-mongo-test
+    ports:
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: drug_interaction_restore_test
+    tmpfs:
+      - /data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

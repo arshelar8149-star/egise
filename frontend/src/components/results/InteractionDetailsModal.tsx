@@ -5,7 +5,7 @@ import {
   NOT_ESTABLISHED,
   type ConsolidatedEvidenceSource,
 } from "../../lib/evidenceSources";
-import { getRiskLevel } from "../../lib/utils";
+import { getRiskLevel, safeHttpUrl } from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
 import Modal from "../common/Modal";
 import SeverityBadge from "../common/SeverityBadge";
@@ -573,7 +573,7 @@ export default function InteractionDetailsModal({
               </p>
             </div>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
                 <p className="text-xs font-semibold uppercase text-[var(--egise-text-muted)]">
                   Drug A
@@ -591,16 +591,6 @@ export default function InteractionDetailsModal({
 
                 <p className="mt-1 text-xs font-medium text-[var(--egise-text)]">
                   {ddinter.drugB}
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3">
-                <p className="text-xs font-semibold uppercase text-[var(--egise-text-muted)]">
-                  Source
-                </p>
-
-                <p className="mt-1 text-xs font-medium text-[var(--egise-text)]">
-                  {ddinter.sourceName} {ddinter.sourceVersion}
                 </p>
               </div>
             </div>
@@ -694,10 +684,6 @@ export default function InteractionDetailsModal({
                 adverse-event reporting data. A signal does not by itself
                 establish causality or a clinical contraindication.
               </div>
-
-              <p className="text-xs text-[var(--egise-text-muted)]">
-                Source: {twosides.sourceName} {twosides.sourceVersion}
-              </p>
             </div>
           ) : hasIngredientsEvaluated ? (
             /* State B: TWOSIDES was checked and no signal was found */
@@ -716,10 +702,6 @@ export default function InteractionDetailsModal({
                 <strong className="font-semibold text-[var(--egise-text)]">Clinical Caution:</strong>{" "}
                 Absence of a TWOSIDES signal does not establish that the combination is safe or that no adverse effects can occur.
               </div>
-
-              <p className="text-xs text-[var(--egise-text-muted)]">
-                Source: TWOSIDES post-marketing surveillance registry
-              </p>
             </div>
           ) : (
             /* State C: TWOSIDES data is genuinely unavailable / not returned */
@@ -738,10 +720,6 @@ export default function InteractionDetailsModal({
                 <strong className="font-semibold text-[var(--egise-text)]">Clinical Caution:</strong>{" "}
                 Absence of pharmacovigilance data does not indicate that the combination is safe, inactive, or free of adverse interaction risk.
               </div>
-
-              <p className="text-xs text-[var(--egise-text-muted)]">
-                Source: TWOSIDES (data unavailable for evaluation)
-              </p>
             </div>
           )}
         </section>
@@ -784,11 +762,11 @@ export default function InteractionDetailsModal({
                       )}
                     </div>
 
-                    {source.sourceUrl && (
+                    {safeHttpUrl(source.sourceUrl) && (
                       <a
-                        href={source.sourceUrl}
+                        href={safeHttpUrl(source.sourceUrl)}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="font-medium text-[var(--egise-primary)] hover:underline inline-flex items-center gap-1"
                       >
                         <span>View source</span>

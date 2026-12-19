@@ -83,6 +83,15 @@ function combineSymptomsAndWarnings(
       combinedText = `${formattedSym} Warning signs: ${warnText}`;
     }
 
+    const combinedSentenceCount = combinedText.split(/(?<=[.!?])\s+/).filter(Boolean).length;
+    if (combinedText.length > 600 || combinedSentenceCount > 5) {
+      // Keep the shortest direct evidence when combining both categories would
+      // produce an overlong or poorly segmented answer.
+      return symText.length <= warnText.length
+        ? formatAnswer(symptomsFinding)
+        : formatAnswer(warningsFinding);
+    }
+
     const combinedRefs = uniqueRefs([...symptomsFinding.evidence, ...warningsFinding.evidence]);
     const evidenceSource =
       combinedRefs.map((ref) => `${ref.sourceName}, ${ref.sourceSection}`).join("; ") || undefined;

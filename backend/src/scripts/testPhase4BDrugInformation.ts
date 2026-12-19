@@ -267,21 +267,34 @@ async function runTests(): Promise<void> {
           code: "N0000000109",
         },
         {
+          className: "ANTILIPEMIC AGENTS",
+          system: "VA Class",
+          code: "CV350",
+          sourceName: "VA",
+          sourceUrl: "https://rxnav.nlm.nih.gov/REST/rxclass/class/byRxcui.json?rxcui=36567",
+        },
+        {
           className: "Lipid modifying agents, plain",
           system: "WHO ATC",
           code: "C10AA01",
+          sourceName: "ATC",
           sourceUrl: "https://atcddd.fhi.no/atc_ddd_index/?code=C10AA01",
         },
       ],
     };
 
     const extracted = extractDrugClassifications(multiClassMock);
-    assert.equal(extracted.length, 2, "Must preserve both classifications");
+    assert.equal(extracted.length, 2, "Must preserve both approved classifications and exclude WHO ATC");
     assert.equal(extracted[0].system, "FDA EPC");
-    assert.equal(extracted[1].system, "WHO ATC");
-    assert.equal(extracted[1].code, "C10AA01");
+    assert.equal(extracted[1].system, "VA Class");
+    assert.equal(extracted[1].code, "CV350");
+    assert.equal(
+      extracted.some((item) => /who\s*atc|\batc\b/i.test(item.system)),
+      false,
+      "WHO ATC must remain excluded by the classification allowlist",
+    );
 
-    console.log("  ✓ Multiple systems (FDA EPC and WHO ATC) preserved concurrently");
+    console.log("  ✓ Multiple approved systems (FDA EPC and VA Class) preserved concurrently; WHO ATC excluded");
   }
 
   // ---------------------------------------------------------------------------
