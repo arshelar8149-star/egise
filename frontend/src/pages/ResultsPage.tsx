@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  findPairResultForPair,
+  buildPairResultLookupMap,
   generateUniquePairs,
   getBrandDisplayState,
   getCleanGenericProductName,
   getMedicationSelectionKey,
+  lookupPairResult,
 } from "../lib/utils";
 import { parseRxNormConcept } from "../lib/rxNormParser";
 import { VIEW_ROUTES } from "../lib/navigation";
@@ -129,8 +130,15 @@ export default function ResultsPage({
 
   const medicationCount = selectedMedications.length;
 
-  const pairs = generateUniquePairs(selectedMedications);
+  const pairs = useMemo(
+    () => generateUniquePairs(selectedMedications),
+    [selectedMedications],
+  );
   const pairCount = pairs.length;
+  const pairResultLookup = useMemo(
+    () => buildPairResultLookupMap(pairResults),
+    [pairResults],
+  );
 
   /*
    * Filter pairwise results.
@@ -150,8 +158,8 @@ export default function ResultsPage({
       return true;
     }
 
-    const pairResult = findPairResultForPair(
-      pairResults,
+    const pairResult = lookupPairResult(
+      pairResultLookup,
       pair.first,
       pair.second,
     );
@@ -519,8 +527,8 @@ export default function ResultsPage({
             {filteredPairs.length > 0 ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredPairs.map((pair) => {
-                  const pairResult = findPairResultForPair(
-                    pairResults,
+                  const pairResult = lookupPairResult(
+                    pairResultLookup,
                     pair.first,
                     pair.second,
                   );

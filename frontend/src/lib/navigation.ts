@@ -246,8 +246,11 @@ export function loadRegimenSession(): Medication[] {
   }
 }
 
+const MAX_RESULTS_SESSION_BYTES = 4 * 1024 * 1024;
+
 /**
  * Persists interaction results to tab-isolated sessionStorage.
+ * Guards against browser storage quota limits so large regimens never stall or crash.
  */
 export function saveResultsSession(
   pairResults: PairResult[],
@@ -265,9 +268,26 @@ export function saveResultsSession(
       analyzedMedications,
       hasAnalyzed,
     };
-    sessionStorage.setItem(RESULTS_SESSION_KEY, JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    if (serialized.length > MAX_RESULTS_SESSION_BYTES) {
+      clearResultsSession();
+      console.warn(
+        `Analysis results (${serialized.length} chars) exceed the safe sessionStorage threshold; cleared stale session snapshot (active in-memory results remain intact).`,
+      );
+      return;
+    }
+    sessionStorage.setItem(RESULTS_SESSION_KEY, serialized);
   } catch (error) {
-    console.warn("Unable to save analysis results to sessionStorage:", error);
+    clearResultsSession();
+    const isQuotaError =
+      error instanceof DOMException &&
+      (error.name === "QuotaExceededError" || error.code === 22);
+    console.warn(
+      isQuotaError
+        ? "sessionStorage quota exceeded; active analysis results remain available in memory for this view."
+        : "Unable to save analysis results to sessionStorage:",
+      isQuotaError ? undefined : error,
+    );
   }
 }
 

@@ -515,7 +515,7 @@ export async function runMigrationRestore(
 
   if (!db) {
     console.info(`\n[Connecting] Establishing connection to isolated test target: ${sanitizeMongoUri(targetUri)}...`);
-    const conn = await mongoose.createConnection(targetUri).asPromise();
+    const conn = await mongoose.createConnection(targetUri, { autoIndex: false }).asPromise();
     clientConnection = conn;
     db = conn.db;
   }

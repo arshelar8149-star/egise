@@ -90,7 +90,7 @@ async function runValidation() {
   console.log("CLINICAL EVIDENCE-CATEGORY MULTI-DRUG-PAIR VALIDATION");
   console.log("================================================================================\n");
 
-  await mongoose.connect(process.env.MONGODB_URI!);
+  await mongoose.connect(process.env.MONGODB_URI!, { autoIndex: false });
 
   // Phase 1: Direct Engine Evaluation on 5 clinical pairs
   console.log("--- PHASE 1: DIRECT ENGINE EVALUATION (buildInteractionExplanation) ---\n");

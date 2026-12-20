@@ -17,15 +17,18 @@ import {
 export type { DailyMedRecord, EvidenceRef, AnswerKey, EvidenceCategory };
 export { NOT_ESTABLISHED };
 
+const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+/;
+
 function uniqueRefs(refs: EvidenceRef[]): EvidenceRef[] {
-  return [
-    ...new Map(
-      refs.map((ref) => [
-        `${ref.sourceName}|${ref.sourceVersion}|${ref.sourceUrl}|${ref.sourceSection}`,
-        ref,
-      ]),
-    ).values(),
-  ];
+  if (refs.length <= 1) {
+    return refs;
+  }
+  const map = new Map<string, EvidenceRef>();
+  for (const ref of refs) {
+    const key = `${ref.sourceName}|${ref.sourceVersion}|${ref.sourceUrl}|${ref.sourceSection}`;
+    map.set(key, ref);
+  }
+  return [...map.values()];
 }
 
 /**
@@ -83,7 +86,7 @@ function combineSymptomsAndWarnings(
       combinedText = `${formattedSym} Warning signs: ${warnText}`;
     }
 
-    const combinedSentenceCount = combinedText.split(/(?<=[.!?])\s+/).filter(Boolean).length;
+    const combinedSentenceCount = combinedText.split(SENTENCE_SPLIT_RE).filter(Boolean).length;
     if (combinedText.length > 600 || combinedSentenceCount > 5) {
       // Keep the shortest direct evidence when combining both categories would
       // produce an overlong or poorly segmented answer.
@@ -232,9 +235,13 @@ export function buildInteractionExplanation(
   };
 
   // 4. Trace all cited evidence sources
-  const allRefs = uniqueRefs(
-    Object.values(answers).flatMap((ans) => ans.evidence),
-  );
+  const collectedRefs: EvidenceRef[] = [];
+  for (const ans of Object.values(answers)) {
+    for (const ref of ans.evidence) {
+      collectedRefs.push(ref);
+    }
+  }
+  const allRefs = uniqueRefs(collectedRefs);
 
   const evidenceSources = allRefs.map(
     (ref) => `${ref.sourceName} ${ref.sourceVersion} — ${ref.sourceSection}`,
@@ -282,9 +289,9 @@ function formatAnswer(finding: CategoryAnswer): {
   const uniqueEv = uniqueRefs(finding.evidence);
 
   const evidenceSource =
-    uniqueEv
-      .map((ref) => `${ref.sourceName}, ${ref.sourceSection}`)
-      .join("; ") || undefined;
+    uniqueEv.length > 0
+      ? uniqueEv.map((ref) => `${ref.sourceName}, ${ref.sourceSection}`).join("; ")
+      : undefined;
 
   return {
     answer: finding.answer,

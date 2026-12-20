@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 
 import { DrugPairSummaryModel } from "../models/drugPairSummary.js";
 import { ClinicalInteractionExplanationModel } from "../models/clinicalInteractionExplanation.js";
@@ -64,8 +65,10 @@ export type DDInterRecord = {
   _id: unknown;
   ddinterIdA: string;
   drugA: string;
+  drugANormalized?: string;
   ddinterIdB: string;
   drugB: string;
+  drugBNormalized?: string;
   firstDrugRxNormCui?: string;
   secondDrugRxNormCui?: string;
   level: "Minor" | "Moderate" | "Major" | "Unknown";
@@ -127,14 +130,172 @@ export type CandidateNamePair = {
 };
 
 export const MAX_DDINTER_BATCH_PAIRS = 25;
+export const MAX_DDINTER_CONCURRENT_CHUNKS = 4;
+
+export const DDINTER_NORMALIZED_PAIR_INDEX_NAME =
+  "isActive_1_drugANormalized_1_drugBNormalized_1";
+export const DDINTER_NORMALIZED_B_INDEX_NAME = "isActive_1_drugBNormalized_1";
+
+export type DDInterQueryCapabilities = {
+  dbKey: string;
+  hasNormalizedFields: boolean;
+  hasNormalizedIndex: boolean;
+  hasPopulatedCuis: boolean;
+  checkedAtMs: number;
+};
+
+type CachedDDInterNameSet = {
+  dbKey: string;
+  names: Set<string>;
+  checkedAtMs: number;
+};
+
+const DDINTER_CAPABILITY_CACHE_TTL_MS = 60_000;
+const DDINTER_NAME_SET_CACHE_TTL_MS = 10 * 60_000;
+
+let cachedDDInterCapabilities: DDInterQueryCapabilities | null = null;
+let cachedDDInterNameSet: CachedDDInterNameSet | null = null;
+const warnedUnmigratedDbKeys = new Set<string>();
 
 /**
- * Fetch DDInter records for candidate ingredient pairs using a bounded batched query.
- * Uses exact NFKC/whitespace-normalized name matching (and canonical ingredient CUIs when indexed)
- * without unsafe parenthetical or salt stripping.
+ * Clears cached DDInter schema/index capabilities and active drug-name set.
+ * Used in tests and immediately after migration or rollback.
+ */
+export function clearDDInterQueryCache(): void {
+  cachedDDInterCapabilities = null;
+  cachedDDInterNameSet = null;
+  warnedUnmigratedDbKeys.clear();
+}
+
+function getDDInterDbKey(): string {
+  const dbName = mongoose.connection.db?.databaseName ?? "unknown";
+  const colName = DDInterInteractionModel.collection?.collectionName ?? "ddinterinteractions";
+  return `${dbName}:${colName}`;
+}
+
+/**
+ * Detects whether ddinterinteractions has complete normalized fields, the compound
+ * index, and any populated RxNorm CUI values. Keyed by DB/collection name so
+ * test database switches never reuse stale state.
+ */
+export async function getDDInterQueryCapabilities(): Promise<DDInterQueryCapabilities> {
+  const dbKey = getDDInterDbKey();
+  const now = Date.now();
+
+  if (
+    cachedDDInterCapabilities &&
+    cachedDDInterCapabilities.dbKey === dbKey &&
+    now - cachedDDInterCapabilities.checkedAtMs < DDINTER_CAPABILITY_CACHE_TTL_MS
+  ) {
+    return cachedDDInterCapabilities;
+  }
+
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return {
+      dbKey,
+      hasNormalizedFields: false,
+      hasNormalizedIndex: false,
+      hasPopulatedCuis: false,
+      checkedAtMs: now,
+    };
+  }
+
+  const [anyNormalized, missingNormalized, anyCui, indexList] = await Promise.all([
+    DDInterInteractionModel.exists({
+      isActive: true,
+      drugANormalized: { $exists: true, $nin: [null, ""] },
+      drugBNormalized: { $exists: true, $nin: [null, ""] },
+    }),
+    DDInterInteractionModel.exists({
+      isActive: true,
+      $or: [
+        { drugANormalized: { $exists: false } },
+        { drugANormalized: { $in: [null, ""] } },
+        { drugBNormalized: { $exists: false } },
+        { drugBNormalized: { $in: [null, ""] } },
+      ],
+    }),
+    DDInterInteractionModel.exists({
+      isActive: true,
+      firstDrugRxNormCui: { $exists: true, $nin: [null, ""] },
+      secondDrugRxNormCui: { $exists: true, $nin: [null, ""] },
+    }),
+    DDInterInteractionModel.collection.listIndexes().toArray(),
+  ]);
+
+  const hasNormalizedIndex = indexList.some((idx) => {
+    const key = idx.key as Record<string, number> | undefined;
+    return (
+      key?.isActive === 1 &&
+      key?.drugANormalized === 1 &&
+      key?.drugBNormalized === 1
+    );
+  });
+
+  const capabilities: DDInterQueryCapabilities = {
+    dbKey,
+    hasNormalizedFields: Boolean(anyNormalized) && !missingNormalized,
+    hasNormalizedIndex,
+    hasPopulatedCuis: Boolean(anyCui),
+    checkedAtMs: now,
+  };
+
+  cachedDDInterCapabilities = capabilities;
+  return capabilities;
+}
+
+/**
+ * Loads and caches the active normalized DDInter drug name set (~26 KB for 1,944 names),
+ * eliminating N+1 full-index regex exists() scans during unmapped-ingredient reporting.
+ */
+export async function getDDInterActiveNormalizedNames(
+  capabilities?: DDInterQueryCapabilities,
+): Promise<Set<string>> {
+  const caps = capabilities ?? (await getDDInterQueryCapabilities());
+  const now = Date.now();
+
+  if (
+    cachedDDInterNameSet &&
+    cachedDDInterNameSet.dbKey === caps.dbKey &&
+    now - cachedDDInterNameSet.checkedAtMs < DDINTER_NAME_SET_CACHE_TTL_MS
+  ) {
+    return cachedDDInterNameSet.names;
+  }
+
+  const useNormalized = caps.hasNormalizedFields;
+  const fieldA = useNormalized ? "drugANormalized" : "drugA";
+  const fieldB = useNormalized ? "drugBNormalized" : "drugB";
+
+  const [namesA, namesB] = await Promise.all([
+    DDInterInteractionModel.distinct(fieldA, { isActive: true }),
+    DDInterInteractionModel.distinct(fieldB, { isActive: true }),
+  ]);
+
+  const names = new Set<string>();
+  for (const raw of [...namesA, ...namesB]) {
+    if (typeof raw !== "string") continue;
+    const norm = useNormalized ? raw : normalizeName(raw);
+    if (norm) names.add(norm);
+  }
+
+  cachedDDInterNameSet = {
+    dbKey: caps.dbKey,
+    names,
+    checkedAtMs: now,
+  };
+  return names;
+}
+
+/**
+ * Fetch DDInter records for candidate ingredient pairs using bounded batched queries.
+ * - Uses indexed exact equality on drugANormalized/drugBNormalized when migration is complete.
+ * - Falls back automatically to exact NFKC/whitespace-normalized regex matching when unmigrated
+ *   so zero interactions are missed during rollout or rollback.
+ * - Includes canonical CUI $or branches only when populated DDInter CUI values exist.
  */
 export async function fetchBatchedDDInterInteractions(
   candidatePairs: CandidateNamePair[],
+  capabilitiesOverride?: DDInterQueryCapabilities,
 ): Promise<DDInterRecord[]> {
   if (!candidatePairs.length) {
     return [];
@@ -171,37 +332,64 @@ export async function fetchBatchedDDInterInteractions(
     return [];
   }
 
-  const results: DDInterRecord[] = [];
+  const caps = capabilitiesOverride ?? (await getDDInterQueryCapabilities());
+  const useIndexedNormalized = caps.hasNormalizedFields && caps.hasNormalizedIndex;
 
+  if (!useIndexedNormalized && !warnedUnmigratedDbKeys.has(caps.dbKey)) {
+    warnedUnmigratedDbKeys.add(caps.dbKey);
+    console.warn(
+      `[DDInter] Normalized fields/index not fully ready for ${caps.dbKey}; falling back to legacy regex lookup.`,
+    );
+  }
+
+  const chunks: CandidateNamePair[][] = [];
   for (let i = 0; i < uniqueCandidatePairs.length; i += MAX_DDINTER_BATCH_PAIRS) {
-    const chunk = uniqueCandidatePairs.slice(i, i + MAX_DDINTER_BATCH_PAIRS);
-    const orClauses = chunk.flatMap((pair) => {
-      const patternA = buildExactNormalizedRegexPattern(pair.firstName);
-      const patternB = buildExactNormalizedRegexPattern(pair.secondName);
-      const clauses: Array<Record<string, unknown>> = [
-        {
-          drugA: {
-            $regex: patternA,
-            $options: "i",
-          },
-          drugB: {
-            $regex: patternB,
-            $options: "i",
-          },
-        },
-        {
-          drugA: {
-            $regex: patternB,
-            $options: "i",
-          },
-          drugB: {
-            $regex: patternA,
-            $options: "i",
-          },
-        },
-      ];
+    chunks.push(uniqueCandidatePairs.slice(i, i + MAX_DDINTER_BATCH_PAIRS));
+  }
 
-      if (pair.firstCanonicalRxNormCui && pair.secondCanonicalRxNormCui) {
+  const queryChunk = async (chunk: CandidateNamePair[]): Promise<DDInterRecord[]> => {
+    const orClauses = chunk.flatMap((pair) => {
+      const clauses: Array<Record<string, unknown>> = [];
+
+      if (useIndexedNormalized) {
+        const normA = normalizeName(pair.firstName);
+        const normB = normalizeName(pair.secondName);
+        clauses.push(
+          { drugANormalized: normA, drugBNormalized: normB },
+          { drugANormalized: normB, drugBNormalized: normA },
+        );
+      } else {
+        const patternA = buildExactNormalizedRegexPattern(pair.firstName);
+        const patternB = buildExactNormalizedRegexPattern(pair.secondName);
+        clauses.push(
+          {
+            drugA: {
+              $regex: patternA,
+              $options: "i",
+            },
+            drugB: {
+              $regex: patternB,
+              $options: "i",
+            },
+          },
+          {
+            drugA: {
+              $regex: patternB,
+              $options: "i",
+            },
+            drugB: {
+              $regex: patternA,
+              $options: "i",
+            },
+          },
+        );
+      }
+
+      if (
+        caps.hasPopulatedCuis &&
+        pair.firstCanonicalRxNormCui &&
+        pair.secondCanonicalRxNormCui
+      ) {
         clauses.push(
           {
             firstDrugRxNormCui: pair.firstCanonicalRxNormCui,
@@ -217,14 +405,23 @@ export async function fetchBatchedDDInterInteractions(
       return clauses;
     });
 
-    const chunkResults = await DDInterInteractionModel.find({
-      $or: orClauses,
+    return DDInterInteractionModel.find({
       isActive: true,
+      $or: orClauses,
     })
       .select("-__v")
       .lean<DDInterRecord[]>();
+  };
 
-    results.push(...chunkResults);
+  const results: DDInterRecord[] = [];
+  const concurrency = useIndexedNormalized ? MAX_DDINTER_CONCURRENT_CHUNKS : 1;
+
+  for (let i = 0; i < chunks.length; i += concurrency) {
+    const batch = chunks.slice(i, i + concurrency);
+    const batchResults = await Promise.all(batch.map(queryChunk));
+    for (const chunkResults of batchResults) {
+      results.push(...chunkResults);
+    }
   }
 
   return results;
@@ -518,6 +715,184 @@ export function evaluateMedicationPair({
 }
 
 export const MAX_INTERACTION_MEDICATIONS = 20;
+export const MAX_INTERACTION_INGREDIENT_PAIRS = 400;
+
+export const MAX_DAILYMED_RAW_CACHE_ENTRIES = 256;
+export const DAILYMED_RAW_CACHE_TTL_MS = 10 * 60_000;
+
+type DailyMedRawDoc = {
+  _id: unknown;
+  ingredientRxNormCui: string;
+  ingredientName?: string;
+  setId?: string;
+  labelTitle?: string;
+  publishedDate?: string;
+  sections?: Array<{ title?: string; text?: string }>;
+  source?: unknown;
+  updatedAt?: Date | string;
+};
+
+type CachedDailyMedRawEntry = {
+  versionKey: string;
+  expiresAtMs: number;
+  doc: DailyMedRawDoc;
+};
+
+const dailyMedRawCache = new Map<string, CachedDailyMedRawEntry>();
+let dailyMedRawHits = 0;
+let dailyMedRawMisses = 0;
+let dailyMedRawInvalidations = 0;
+let dailyMedRawEvictions = 0;
+
+/**
+ * Clears the metadata-validated in-process DailyMed raw-document cache.
+ */
+export function clearDailyMedRawCache(): void {
+  dailyMedRawCache.clear();
+  dailyMedRawHits = 0;
+  dailyMedRawMisses = 0;
+  dailyMedRawInvalidations = 0;
+  dailyMedRawEvictions = 0;
+}
+
+export function getDailyMedRawCacheStats(): {
+  size: number;
+  maxEntries: number;
+  ttlMs: number;
+  hits: number;
+  misses: number;
+  invalidations: number;
+  evictions: number;
+} {
+  return {
+    size: dailyMedRawCache.size,
+    maxEntries: MAX_DAILYMED_RAW_CACHE_ENTRIES,
+    ttlMs: DAILYMED_RAW_CACHE_TTL_MS,
+    hits: dailyMedRawHits,
+    misses: dailyMedRawMisses,
+    invalidations: dailyMedRawInvalidations,
+    evictions: dailyMedRawEvictions,
+  };
+}
+
+function getDailyMedRawDbKey(): string {
+  const dbName = mongoose.connection.db?.databaseName ?? "unknown";
+  const colName = DailyMedEvidenceModel.collection?.collectionName ?? "dailymedevidence";
+  return `${dbName}:${colName}`;
+}
+
+function buildDailyMedVersionKey(meta: {
+  ingredientRxNormCui?: string;
+  setId?: string;
+  publishedDate?: string;
+  updatedAt?: Date | string;
+}): string {
+  const updatedIso =
+    meta.updatedAt instanceof Date
+      ? meta.updatedAt.toISOString()
+      : String(meta.updatedAt ?? "");
+  return `${meta.ingredientRxNormCui ?? ""}|${meta.setId ?? ""}|${meta.publishedDate ?? ""}|${updatedIso}`;
+}
+
+/**
+ * Fetches DailyMed evidence using a two-stage metadata-validated cache:
+ * 1. Fetches only lightweight version metadata (~31 KB for all 174 docs).
+ * 2. Downloads full .sections payloads exclusively for missing, expired, or changed documents.
+ *
+ * Ensures zero stale or deleted records can ever be served while avoiding
+ * multi-MB repeated Atlas->Render transfers.
+ */
+export async function fetchFreshDailyMedEvidence(
+  dailyMedQueryKeys: string[],
+): Promise<DailyMedRawDoc[]> {
+  if (dailyMedQueryKeys.length === 0) {
+    return [];
+  }
+
+  const metaDocs = await DailyMedEvidenceModel.find({
+    ingredientRxNormCui: { $in: dailyMedQueryKeys },
+  })
+    .select("ingredientRxNormCui setId publishedDate updatedAt")
+    .lean<DailyMedRawDoc[]>();
+
+  if (metaDocs.length === 0) {
+    return [];
+  }
+
+  const dbKey = getDailyMedRawDbKey();
+  const now = Date.now();
+  const docsById = new Map<string, DailyMedRawDoc>();
+  const idsToFetch: unknown[] = [];
+  const versionKeyById = new Map<string, string>();
+
+  for (const meta of metaDocs) {
+    const idKey = String(meta._id);
+    const cacheKey = `${dbKey}:${idKey}`;
+    const versionKey = buildDailyMedVersionKey(meta);
+    versionKeyById.set(idKey, versionKey);
+
+    // Backwards-compatible fast path for unit-test mocks that already embed sections.
+    if (Array.isArray(meta.sections)) {
+      docsById.set(idKey, meta);
+      continue;
+    }
+
+    const existing = dailyMedRawCache.get(cacheKey);
+    if (existing) {
+      if (existing.versionKey === versionKey && now < existing.expiresAtMs) {
+        dailyMedRawHits++;
+        dailyMedRawCache.delete(cacheKey);
+        dailyMedRawCache.set(cacheKey, existing);
+        docsById.set(idKey, existing.doc);
+        continue;
+      }
+      dailyMedRawInvalidations++;
+    }
+
+    dailyMedRawMisses++;
+    idsToFetch.push(meta._id);
+  }
+
+  if (idsToFetch.length > 0) {
+    const fetchedDocs = await DailyMedEvidenceModel.find({
+      _id: { $in: idsToFetch },
+    })
+      .select(
+        "ingredientRxNormCui ingredientName setId labelTitle publishedDate sections source updatedAt",
+      )
+      .lean<DailyMedRawDoc[]>();
+
+    for (const doc of fetchedDocs) {
+      const idKey = String(doc._id);
+      const cacheKey = `${dbKey}:${idKey}`;
+      const versionKey = versionKeyById.get(idKey) ?? buildDailyMedVersionKey(doc);
+
+      if (!dailyMedRawCache.has(cacheKey) && dailyMedRawCache.size >= MAX_DAILYMED_RAW_CACHE_ENTRIES) {
+        const oldestKey = dailyMedRawCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          dailyMedRawCache.delete(oldestKey);
+          dailyMedRawEvictions++;
+        }
+      }
+
+      dailyMedRawCache.set(cacheKey, {
+        versionKey,
+        expiresAtMs: now + DAILYMED_RAW_CACHE_TTL_MS,
+        doc,
+      });
+      docsById.set(idKey, doc);
+    }
+  }
+
+  const ordered: DailyMedRawDoc[] = [];
+  for (const meta of metaDocs) {
+    const resolved = docsById.get(String(meta._id));
+    if (resolved) {
+      ordered.push(resolved);
+    }
+  }
+  return ordered;
+}
 
 interactionRouter.post("/check", async (request, response) => {
   try {
@@ -776,7 +1151,8 @@ interactionRouter.post("/check", async (request, response) => {
 
     /*
      * =====================================================
-     * 2. Generate canonical ingredient pairs (no self-pairs)
+     * 2. Generate canonical & cross-medication ingredient pairs
+     *    and enforce expanded combination-product pair budget
      * =====================================================
      */
 
@@ -810,9 +1186,63 @@ interactionRouter.post("/check", async (request, response) => {
       }
     }
 
+    const candidateNamePairs: CandidateNamePair[] = [];
+    const seenCandidateCrossKeys = new Set<string>();
+
+    for (let i = 0; i < dedupedSelections.length; i++) {
+      for (let j = i + 1; j < dedupedSelections.length; j++) {
+        const firstIngs =
+          medicationIngredients.get(dedupedSelections[i].selectionKey) ?? [];
+        const secondIngs =
+          medicationIngredients.get(dedupedSelections[j].selectionKey) ?? [];
+        for (const aCui of firstIngs) {
+          for (const bCui of secondIngs) {
+            if (aCui === bCui) continue;
+            const [firstCui, secondCui] = sortPair(aCui, bCui);
+            const pairKey = `${firstCui}:::${secondCui}`;
+            if (seenCandidateCrossKeys.has(pairKey)) continue;
+            seenCandidateCrossKeys.add(pairKey);
+
+            const firstName = ingredientNames.get(firstCui);
+            const secondName = ingredientNames.get(secondCui);
+            if (firstName && secondName) {
+              candidateNamePairs.push({
+                firstName,
+                secondName,
+                firstCanonicalRxNormCui: canonicalIngredientIds.has(firstCui)
+                  ? firstCui
+                  : undefined,
+                secondCanonicalRxNormCui: canonicalIngredientIds.has(secondCui)
+                  ? secondCui
+                  : undefined,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const expandedIngredientPairCount = Math.max(
+      interactionPairs.length,
+      seenCandidateCrossKeys.size,
+    );
+    if (expandedIngredientPairCount > MAX_INTERACTION_INGREDIENT_PAIRS) {
+      return response.status(400).json({
+        code: "MAX_INGREDIENT_PAIRS_EXCEEDED",
+        expandedIngredientPairs: expandedIngredientPairCount,
+        maxIngredientPairs: MAX_INTERACTION_INGREDIENT_PAIRS,
+        uniqueIngredientCount: uniqueIngredientIds.length,
+        message: `This regimen expands to ${expandedIngredientPairCount} unique active-ingredient pairs (maximum ${MAX_INTERACTION_INGREDIENT_PAIRS} per analysis request), which can occur with multi-ingredient combination products, vaccines, or nutrient solutions. To avoid incomplete screening, no pairs were skipped — please split the regimen into smaller groups and analyze again.`,
+      });
+    }
+
     /*
      * =====================================================
-     * 3. TWOSIDES evidence (canonical RxCUIs strictly)
+     * 3–6. Parallelize genuinely independent DB lookups:
+     *   3. TWOSIDES summaries
+     *   4. Pre-seeded clinical explanations
+     *   5. Metadata-validated DailyMed evidence
+     *   6. DDInter batched interactions (capability-aware)
      * =====================================================
      */
 
@@ -827,21 +1257,6 @@ interactionRouter.post("/check", async (request, response) => {
       },
     ]);
 
-    const interactions =
-      twosidesQueryPairs.length > 0
-        ? await DrugPairSummaryModel.find({
-            $or: twosidesQueryPairs,
-          })
-            .select("-__v")
-            .lean()
-        : [];
-
-    /*
-     * =====================================================
-     * 4. Clinical explanations (canonical RxCUIs strictly)
-     * =====================================================
-     */
-
     const clinicalExplanationQueryPairs = interactionPairs.flatMap((pair) => [
       {
         firstIngredientRxNormCui: pair.firstRxNormCui,
@@ -853,36 +1268,44 @@ interactionRouter.post("/check", async (request, response) => {
       },
     ]);
 
-    const rawClinicalExplanations =
-      clinicalExplanationQueryPairs.length > 0
-        ? await ClinicalInteractionExplanationModel.find({
-            $or: clinicalExplanationQueryPairs,
-          })
-            .select("-__v")
-            .lean()
-        : [];
-    const clinicalExplanations = rawClinicalExplanations.map((doc) =>
-      sanitizeClinicalExplanationAnswers(doc as Record<string, unknown>) as typeof doc,
-    );
-
-    /*
-     * =====================================================
-     * 5. DailyMed evidence (cached, Stage 0 + Stage 3 safe)
-     * =====================================================
-     */
-
     const resolvedIngredientList = [...resolvedIngredientsByCui.values()];
     const { queryKeys: dailyMedQueryKeys, cuiToExpectedAuis } =
       buildDailyMedCandidateKeys(resolvedIngredientList);
 
-    const rawDailyMedRecords =
-      dailyMedQueryKeys.length > 0
-        ? await DailyMedEvidenceModel.find({
-            ingredientRxNormCui: { $in: dailyMedQueryKeys },
+    const [
+      interactions,
+      rawClinicalExplanations,
+      rawDailyMedRecords,
+      ddinterBundle,
+    ] = await Promise.all([
+      twosidesQueryPairs.length > 0
+        ? DrugPairSummaryModel.find({
+            $or: twosidesQueryPairs,
           })
             .select("-__v")
             .lean()
-        : [];
+        : Promise.resolve([]),
+      clinicalExplanationQueryPairs.length > 0
+        ? ClinicalInteractionExplanationModel.find({
+            $or: clinicalExplanationQueryPairs,
+          })
+            .select("-__v")
+            .lean()
+        : Promise.resolve([]),
+      fetchFreshDailyMedEvidence(dailyMedQueryKeys),
+      (async () => {
+        const capabilities = await getDDInterQueryCapabilities();
+        const records = await fetchBatchedDDInterInteractions(
+          candidateNamePairs,
+          capabilities,
+        );
+        return { capabilities, records };
+      })(),
+    ]);
+
+    const clinicalExplanations = rawClinicalExplanations.map((doc) =>
+      sanitizeClinicalExplanationAnswers(doc as Record<string, unknown>) as typeof doc,
+    );
 
     // Re-key matched DailyMed docs safely onto canonical ingredient RxCUIs in memory
     // without mutating database documents or leaking colliding AUI/CUI records.
@@ -916,55 +1339,8 @@ interactionRouter.post("/check", async (request, response) => {
       }
     }
 
-    /*
-     * =====================================================
-     * 6. DDInter lookup (batched, exact normalized names)
-     * =====================================================
-     */
-
-    const candidateNamePairs: CandidateNamePair[] = [];
-    const candidateCrossPairs: Array<{ firstCui: string; secondCui: string }> = [];
-
-    for (let i = 0; i < dedupedSelections.length; i++) {
-      for (let j = i + 1; j < dedupedSelections.length; j++) {
-        const firstIngs =
-          medicationIngredients.get(dedupedSelections[i].selectionKey) ?? [];
-        const secondIngs =
-          medicationIngredients.get(dedupedSelections[j].selectionKey) ?? [];
-        for (const aCui of firstIngs) {
-          for (const bCui of secondIngs) {
-            if (aCui === bCui) continue;
-            const [firstCui, secondCui] = sortPair(aCui, bCui);
-            candidateCrossPairs.push({ firstCui, secondCui });
-          }
-        }
-      }
-    }
-
-    const seenCandidateCrossKeys = new Set<string>();
-    for (const pair of candidateCrossPairs) {
-      const pairKey = `${pair.firstCui}:::${pair.secondCui}`;
-      if (seenCandidateCrossKeys.has(pairKey)) continue;
-      seenCandidateCrossKeys.add(pairKey);
-
-      const firstName = ingredientNames.get(pair.firstCui);
-      const secondName = ingredientNames.get(pair.secondCui);
-      if (firstName && secondName) {
-        candidateNamePairs.push({
-          firstName,
-          secondName,
-          firstCanonicalRxNormCui: canonicalIngredientIds.has(pair.firstCui)
-            ? pair.firstCui
-            : undefined,
-          secondCanonicalRxNormCui: canonicalIngredientIds.has(pair.secondCui)
-            ? pair.secondCui
-            : undefined,
-        });
-      }
-    }
-
-    const ddinterInteractions =
-      await fetchBatchedDDInterInteractions(candidateNamePairs);
+    const { capabilities: ddinterCapabilities, records: ddinterInteractions } =
+      ddinterBundle;
 
     const ddinterByPairKey = new Map<string, DDInterRecord>();
     const ingredientsSeenInDdinter = new Set<string>();
@@ -979,11 +1355,16 @@ interactionRouter.post("/check", async (request, response) => {
         );
         ddinterByPairKey.set(`CUI:${cuiA}:::${cuiB}`, ddinter);
       }
-      ingredientsSeenInDdinter.add(normalizeName(ddinter.drugA));
-      ingredientsSeenInDdinter.add(normalizeName(ddinter.drugB));
+      ingredientsSeenInDdinter.add(
+        ddinter.drugANormalized || normalizeName(ddinter.drugA),
+      );
+      ingredientsSeenInDdinter.add(
+        ddinter.drugBNormalized || normalizeName(ddinter.drugB),
+      );
     }
 
-    // Check DDInter ingredient coverage only for ingredients not seen in pair hits
+    // Check DDInter ingredient coverage only for ingredients not seen in pair hits.
+    // Uses the cached active normalized drug-name set (~26 KB) instead of N+1 regex scans.
     const ddinterUnmappedIngredientNames: string[] = [];
     const unverifiedIngredients = resolvedIngredientList.filter(
       (ing) =>
@@ -991,28 +1372,37 @@ interactionRouter.post("/check", async (request, response) => {
         !ingredientsSeenInDdinter.has(normalizeName(ing.ingredientName)),
     );
     if (unverifiedIngredients.length > 0) {
-      await Promise.all(
-        unverifiedIngredients.map(async (ing) => {
-          const pattern = buildExactNormalizedRegexPattern(ing.ingredientName);
-          const clauses: Array<Record<string, unknown>> = [
-            { drugA: { $regex: pattern, $options: "i" } },
-            { drugB: { $regex: pattern, $options: "i" } },
-          ];
-          if (ing.canonicalResolved) {
-            clauses.push(
-              { firstDrugRxNormCui: ing.rxNormCui },
-              { secondDrugRxNormCui: ing.rxNormCui },
-            );
-          }
-          const exists = await DDInterInteractionModel.exists({
-            isActive: true,
-            $or: clauses,
-          });
-          if (!exists) {
-            ddinterUnmappedIngredientNames.push(ing.ingredientName);
-          }
-        }),
-      );
+      const activeNormalizedNames =
+        await getDDInterActiveNormalizedNames(ddinterCapabilities);
+      const cuiFallbackCandidates: typeof unverifiedIngredients = [];
+
+      for (const ing of unverifiedIngredients) {
+        if (activeNormalizedNames.has(normalizeName(ing.ingredientName))) {
+          continue;
+        }
+        if (ddinterCapabilities.hasPopulatedCuis && ing.canonicalResolved) {
+          cuiFallbackCandidates.push(ing);
+        } else {
+          ddinterUnmappedIngredientNames.push(ing.ingredientName);
+        }
+      }
+
+      if (cuiFallbackCandidates.length > 0) {
+        await Promise.all(
+          cuiFallbackCandidates.map(async (ing) => {
+            const exists = await DDInterInteractionModel.exists({
+              isActive: true,
+              $or: [
+                { firstDrugRxNormCui: ing.rxNormCui },
+                { secondDrugRxNormCui: ing.rxNormCui },
+              ],
+            });
+            if (!exists) {
+              ddinterUnmappedIngredientNames.push(ing.ingredientName);
+            }
+          }),
+        );
+      }
     }
 
     /*

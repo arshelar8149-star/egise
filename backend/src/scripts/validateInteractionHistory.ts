@@ -19,7 +19,7 @@ async function runValidation(): Promise<void> {
   if (!mongoUri) {
     throw new Error("MONGODB_URI is not configured.");
   }
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, { autoIndex: false });
   console.log("✓ Connected to MongoDB directly for verification and cleanup.");
 
   let tokenA = "";

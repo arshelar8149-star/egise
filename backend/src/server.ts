@@ -9,6 +9,7 @@ import interactionRouter from "./routes/interactionRoutes.js";
 import authRouter from "./routes/authRoutes.js";
 import historyRouter from "./routes/historyRoutes.js";
 import { getJwtSecret } from "./utils/auth.js";
+import { loadAuiToCuiDictionaries } from "./services/rxNormResolutionService.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -150,6 +151,7 @@ app.use(
 async function startServer(): Promise<void> {
   try {
     getJwtSecret();
+    loadAuiToCuiDictionaries();
     await connectToDatabase();
 
     app.listen(port, () => {

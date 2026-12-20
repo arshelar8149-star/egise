@@ -271,7 +271,7 @@ async function runValidation() {
   console.log("================================================================================\n");
 
   const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/drug_interaction_db";
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, { autoIndex: false });
   console.log("Connected to MongoDB successfully.\n");
 
   // Create real Express app instance

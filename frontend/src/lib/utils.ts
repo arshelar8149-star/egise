@@ -100,6 +100,52 @@ export function getBrandDisplayState(item: {
   };
 }
 
+export type PairResultLookupMap = {
+  bySelectionKey: Map<string, PairResult>;
+  byCui: Map<string, PairResult>;
+};
+
+/**
+ * Pre-indexes pairResults in O(P) time for bidirectional O(1) lookup,
+ * preserving the exact selectionKey-first priority of findPairResultForPair().
+ */
+export function buildPairResultLookupMap(
+  pairResults: PairResult[],
+): PairResultLookupMap {
+  const bySelectionKey = new Map<string, PairResult>();
+  const byCui = new Map<string, PairResult>();
+
+  for (const pair of pairResults) {
+    if (pair.firstSelectionKey && pair.secondSelectionKey) {
+      const forwardKey = `${pair.firstSelectionKey}|||${pair.secondSelectionKey}`;
+      const reverseKey = `${pair.secondSelectionKey}|||${pair.firstSelectionKey}`;
+      if (!bySelectionKey.has(forwardKey)) bySelectionKey.set(forwardKey, pair);
+      if (!bySelectionKey.has(reverseKey)) bySelectionKey.set(reverseKey, pair);
+    }
+
+    const forwardCui = `${pair.firstMedicationRxNormCui}|||${pair.secondMedicationRxNormCui}`;
+    const reverseCui = `${pair.secondMedicationRxNormCui}|||${pair.firstMedicationRxNormCui}`;
+    if (!byCui.has(forwardCui)) byCui.set(forwardCui, pair);
+    if (!byCui.has(reverseCui)) byCui.set(reverseCui, pair);
+  }
+
+  return { bySelectionKey, byCui };
+}
+
+export function lookupPairResult(
+  lookupMap: PairResultLookupMap,
+  first: Medication,
+  second: Medication,
+): PairResult | undefined {
+  const firstKey = getMedicationSelectionKey(first);
+  const secondKey = getMedicationSelectionKey(second);
+  const byKey = lookupMap.bySelectionKey.get(`${firstKey}|||${secondKey}`);
+  if (byKey) {
+    return byKey;
+  }
+  return lookupMap.byCui.get(`${first.rxNormCui}|||${second.rxNormCui}`);
+}
+
 export function findPairResultForPair(
   pairResults: PairResult[],
   first: Medication,

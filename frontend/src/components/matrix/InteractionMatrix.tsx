@@ -1,8 +1,10 @@
+import { useMemo } from "react";
 import {
-  findPairResultForPair,
+  buildPairResultLookupMap,
   getBrandDisplayState,
   getCleanGenericProductName,
   getMedicationSelectionKey,
+  lookupPairResult,
 } from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
 import SeverityBadge from "../common/SeverityBadge";
@@ -22,6 +24,11 @@ export default function InteractionMatrix({
   pairResults,
   onSelectPair,
 }: InteractionMatrixProps) {
+  const pairResultLookup = useMemo(
+    () => buildPairResultLookupMap(pairResults),
+    [pairResults],
+  );
+
   if (medications.length < 2) {
     return (
       <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8 text-center text-sm text-[var(--egise-text-secondary)]">
@@ -170,8 +177,8 @@ export default function InteractionMatrix({
                       );
                     }
 
-                    const pairResult = findPairResultForPair(
-                      pairResults,
+                    const pairResult = lookupPairResult(
+                      pairResultLookup,
                       rowMed,
                       colMed,
                     );

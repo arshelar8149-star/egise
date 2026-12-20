@@ -1,5 +1,9 @@
 import { parseRxNormConcept } from "./rxNormParser";
-import { findPairResultForPair, generateUniquePairs } from "./utils";
+import {
+  buildPairResultLookupMap,
+  generateUniquePairs,
+  lookupPairResult,
+} from "./utils";
 import type {
   AnalysisResponse,
   CreateHistoryPayload,
@@ -75,10 +79,13 @@ export function buildHistoryPayload(
   let none = 0;
 
   const summaryPairs: HistorySummaryPair[] = [];
+  const pairResultLookup = buildPairResultLookupMap(
+    analysisData.pairResults ?? [],
+  );
 
   for (const pair of pairs) {
-    const pairResult = findPairResultForPair(
-      analysisData.pairResults ?? [],
+    const pairResult = lookupPairResult(
+      pairResultLookup,
       pair.first,
       pair.second,
     );

@@ -266,8 +266,10 @@ export async function importDDInter(): Promise<void> {
     return {
       ddinterIdA: row.ddinterIdA,
       drugA: row.drugA,
+      drugANormalized: normA,
       ddinterIdB: row.ddinterIdB,
       drugB: row.drugB,
+      drugBNormalized: normB,
       level: row.level,
       ...(firstDrugRxNormCui ? { firstDrugRxNormCui } : {}),
       ...(secondDrugRxNormCui ? { secondDrugRxNormCui } : {}),

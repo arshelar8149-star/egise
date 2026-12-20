@@ -109,7 +109,7 @@ async function runValidation() {
   // Step 5: Clean up test users
   console.log("\n--- 4. Cleanup ---");
   const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/drug-interaction-platform";
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, { autoIndex: false });
   const deleteResult = await UserModel.deleteMany({ email: { $in: testUsersToClean } });
   console.log(`✓ Cleaned up ${deleteResult.deletedCount} temporary test users.`);
   await mongoose.disconnect();

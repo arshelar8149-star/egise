@@ -1,5 +1,11 @@
+import { useMemo } from "react";
 import { consolidateSources, normalizeSourceKey } from "../lib/evidenceSources";
-import { findPairResultForPair, generateUniquePairs, getRiskLevel } from "../lib/utils";
+import {
+  buildPairResultLookupMap,
+  generateUniquePairs,
+  getRiskLevel,
+  lookupPairResult,
+} from "../lib/utils";
 import { VIEW_ROUTES } from "../lib/navigation";
 import type { ActiveView, Medication, PairResult } from "../types";
 import SeverityBadge from "../components/common/SeverityBadge";
@@ -21,8 +27,15 @@ export default function ReportPage({
 }: ReportPageProps) {
   const hasData = hasAnalyzed && selectedMedications.length >= 2;
   const count = selectedMedications.length;
-  const pairs = generateUniquePairs(selectedMedications);
+  const pairs = useMemo(
+    () => generateUniquePairs(selectedMedications),
+    [selectedMedications],
+  );
   const pairCount = pairs.length;
+  const pairResultLookup = useMemo(
+    () => buildPairResultLookupMap(pairResults),
+    [pairResults],
+  );
 
   const ddinterPairs = pairResults.filter((p) => Boolean(p.ddinterInteraction));
   const majorCount = ddinterPairs.filter((p) => p.ddinterInteraction?.level === "Major").length;
@@ -207,7 +220,7 @@ export default function ReportPage({
           </h3>
           <div className="space-y-4">
             {pairs.map((pair, idx) => {
-              const pairResult = findPairResultForPair(pairResults, pair.first, pair.second);
+              const pairResult = lookupPairResult(pairResultLookup, pair.first, pair.second);
               const ddinter = pairResult?.ddinterInteraction;
               const twosides = pairResult?.interaction;
               const clinicalExplanation = pairResult?.clinicalExplanation;

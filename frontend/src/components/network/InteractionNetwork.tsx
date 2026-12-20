@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 
-import { findPairResultForPair } from "../../lib/utils";
+import { buildPairResultLookupMap, lookupPairResult } from "../../lib/utils";
 import { parseRxNormConcept } from "../../lib/rxNormParser";
 import { DosageFormSvgIcon } from "../common/DosageFormVisual";
 
@@ -149,6 +149,10 @@ export default function InteractionNetwork({
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const prevZoomRef = useRef<number>(DEFAULT_ZOOM);
+  const pairResultLookup = useMemo(
+    () => buildPairResultLookupMap(pairResults),
+    [pairResults],
+  );
 
   const { width, height, radius } = getNetworkDimensions(medications.length);
 
@@ -253,8 +257,8 @@ export default function InteractionNetwork({
       const first = medications[i];
       const second = medications[j];
 
-      const pairResult = findPairResultForPair(
-        pairResults,
+      const pairResult = lookupPairResult(
+        pairResultLookup,
         first,
         second,
       );

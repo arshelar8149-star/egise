@@ -444,6 +444,7 @@ export default function App() {
               onRemoveMedication={handleRemoveMedication}
               onClearAll={handleClearAll}
               onAnalyze={handleAnalyze}
+              onCancelAnalysis={cancelInFlightAnalysis}
               isAnalyzing={isAnalyzing}
               error={analysisError}
               hasAnalyzed={hasAnalyzed}

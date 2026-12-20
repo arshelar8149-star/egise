@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DDInterInteraction } from "../models/ddinterInteraction.js";
 import {
   NOT_ESTABLISHED,
@@ -7,6 +8,354 @@ import {
   type EvidenceRef,
   type EvidenceUnit,
 } from "./evidenceCategoryTypes.js";
+
+const NORMALIZE_SALT_RE = /\b(?:hydrochloride|sodium|potassium|calcium|fumarate|maleate|succinate|tartrate|mesylate|hcl)\b/g;
+const WHITESPACE_RE = /\s+/g;
+
+const DECIMAL_RE = /(\d+)\.(\d+)/g;
+const EG_RE = /\b(e\.g\.)/gi;
+const IE_RE = /\b(i\.e\.)/gi;
+const VS_RE = /\b(vs\.)/gi;
+const APPROX_RE = /\b(approx\.)/gi;
+const BLOCK_LABEL_RE = /\s+(?=(?:Clinical Impact:|Intervention:|Examples:|Table\s+\d+:))/gi;
+const BLOCK_CONTEXT_RE = /\s+(?=(?:Patients taking|For patients taking|Concomitant use|Coadministration with)\b)/gi;
+const BLOCK_DOSING_ROW_RE = /(?<=\b(?:daily|once daily|per day))\s+(?=(?:[A-Za-z][A-Za-z/-]*(?:\s+[A-Za-z][A-Za-z/-]*){0,3})\s+(?:Do not exceed|Avoid|Contraindicated|Reduce|Limit)\b)/gi;
+const BLOCK_JUICE_RE = /(?<=\b(?:daily|once daily|per day)\s*\)\*?|\bgrapefruit juice\*?)\s+(?=[A-Z][a-z]+\s+[a-z])/g;
+const BLOCK_SPLIT_RE = /(?:[\r\n]+|\s*[•·▪]\s*)/;
+const SENTENCE_BOUNDARY_RE = /(?<=[.!?])\s*(?=[A-Z0-9])/;
+const RESTORE_DECIMAL_RE = /___DECIMAL___/g;
+const RESTORE_ABBR_RE = /___ABBR___/g;
+const CONTEXT_PREFIX_RE = /^(?:Patients taking|For patients taking|Concomitant use|Coadministration with)\b/i;
+const ALPHA_RE = /[a-z]/i;
+const SENTENCE_COUNT_RE = /(?<=[.!?])\s+/;
+
+const TABLE_DUMP_PRIMARY_RE = /\b(?:Interacting Agents Prescribing Recommendations|Geometric Mean Ratio|No Effect\s*=\s*1|Coadministered Drug or Grapefruit Juice)\b/i;
+const TABLE_DUMP_LABEL_RE = /\b(?:Clinical Impact|Intervention|Examples):/gi;
+
+const MAIN_EFFECT_PK_RE = /\b(?:concentration|exposure|plasma|serum|AUC|Cmax|clearance)\b/i;
+const MAIN_EFFECT_CLINICAL_RE = /\b(?:risk|adverse|myopathy|bleeding|hemorrhag|toxicity|response)\b/i;
+const MAIN_EFFECT_PATIENT_RE = /\bpatients?\s+(?:with|taking)\b.{0,120}\b(?:risk factor|renal|hepatic|pregnan|elderly|age)\b/i;
+
+const SYMPTOM_MONITOR_PREFIX_RE = /^\s*(?:monitor|check|measure|assess|obtain)\b/i;
+const SYMPTOM_MEDICINES_TREATED_RE = /\b(?:medicines?|drugs?)\s+used\s+to\s+treat\b/i;
+const SYMPTOM_DOSING_RESTRICTION_RE = /\b(?:do not exceed|should not exceed|maximum(?:\s+recommended)?\s+dose|avoid\s+(?:large\s+quantities|concomitant\s+use|grapefruit\s+juice))\b/i;
+const SYMPTOM_SPECIFIC_RESTRICTION_EXEMPT_RE = /\b(?:pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|bleeding|bruising|jaundice|fever|chills|swelling|edema|palpitations?|headache|fatigue)\b/i;
+const SYMPTOM_GENERIC_RISK_RE = /\b(?:increas\w*|decreas\w*|elevat\w*|reduc\w*)\s+(?:the\s+)?risk\s+of\s+(?:severe\s+|increased\s+)?(?:toxicity|adverse reactions?|adverse events?|complications?)\b/i;
+const SYMPTOM_GENERIC_CAUSE_RE = /\b(?:leads?\s+to|causes?|results?\s+in|may\s+cause)\s+(?:severe\s+)?(?:toxicity|adverse reactions?|adverse events?)\b/i;
+const SYMPTOM_SPECIFIC_DESC_RE = /\b(?:symptoms?|signs?|pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|arrhythmia|palpitations?|edema|swelling|jaundice|fever|chills|bruising|hematuria|melena|headache|fatigue|malaise|myopathy|myalgia|rhabdomyolysis|acute renal failure|renal failure|kidney failure)\b/i;
+
+const DISTINCT_WARNING_INSTRUCTION_RE = /\b(?:instruct patients?|contact (?:your )?healthcare)\b/i;
+const SYMPTOM_DESCRIPTORS: readonly RegExp[] = [
+  /\b(?:muscle )?pain\b/i,
+  /\btenderness\b/i,
+  /\bweakness\b/i,
+  /\bcramps?\b/i,
+  /\bdark urine\b/i,
+  /\brash\b/i,
+  /\bpruritus\b/i,
+  /\bdizziness\b/i,
+  /\blightheadedness\b/i,
+  /\bnausea\b/i,
+  /\bvomiting\b/i,
+  /\bdiarrhea\b/i,
+  /\bpalpitations?\b/i,
+  /\bedema\b/i,
+  /\bswelling\b/i,
+  /\bjaundice\b/i,
+  /\bfever\b/i,
+  /\bchills\b/i,
+  /\bbruising\b/i,
+  /\bhematuria\b/i,
+  /\bmelena\b/i,
+  /\bheadache\b/i,
+  /\bfatigue\b/i,
+  /\bmalaise\b/i,
+];
+const OUTCOME_DESCRIPTORS: readonly RegExp[] = [
+  /\b(?:renal failure|kidney failure|acute renal failure)\b/i,
+  /\b(?:myopathy|myalgia|rhabdomyolysis)\b/i,
+  /\b(?:bleeding|hemorrhag\w*)\b/i,
+  /\b(?:arrhythmia|prolonged qt|torsades)\b/i,
+  /\b(?:hypotension|blood pressure)\b/i,
+  /\b(?:toxicity)\b/i,
+];
+const DUPLICATE_STOP_WORDS = new Set([
+  "a", "an", "the", "and", "or", "of", "to", "in", "with", "by", "for", "on", "at",
+  "is", "are", "was", "were", "be", "been", "being", "may", "can", "will", "should",
+  "use", "concomitant", "administration", "coadministration", "co-administration",
+  "administered", "taking", "patients", "risk", "increased", "increases", "increasing",
+  "elevated", "elevates", "resulting", "results", "leads", "leading", "causes", "causing",
+]);
+
+type CompiledDrugMatcher = {
+  normalizedName: string;
+  regex: RegExp;
+};
+
+type PreparedStatement = {
+  text: string;
+  normalizedText: string;
+  context?: string;
+  normalizedContext?: string;
+};
+
+type PreparedSection = {
+  title: string;
+  normalizedTitle: string;
+  statements: PreparedStatement[];
+};
+
+type PreparedDailyMedRecord = {
+  normalizedIngredientName: string;
+  sourceName: string;
+  sourceVersion: string;
+  sourceUrl: string;
+  sections: PreparedSection[];
+};
+
+type RawRecordSnapshot = {
+  ingredientRxNormCui: string;
+  ingredientName: string;
+  setId: string;
+  publishedDate: string | null | undefined;
+  labelTitle: string;
+  sourceName: string | undefined;
+  sourceUrl: string | undefined;
+  sections: Array<{ title: string; text: string }>;
+};
+
+type SegmentationCacheEntry = {
+  fingerprint: string;
+  snapshot: RawRecordSnapshot;
+  prepared: PreparedDailyMedRecord;
+};
+
+const MAX_DRUG_MATCHER_CACHE_ENTRIES = 512;
+const MAX_SEGMENTATION_CACHE_ENTRIES = 256;
+
+const drugMatcherCache = new Map<string, CompiledDrugMatcher>();
+const segmentationCache = new Map<string, SegmentationCacheEntry>();
+let cacheHits = 0;
+let cacheMisses = 0;
+let cacheInvalidations = 0;
+let cacheEvictions = 0;
+
+export function clearDailyMedSegmentationCache(): void {
+  segmentationCache.clear();
+  drugMatcherCache.clear();
+  cacheHits = 0;
+  cacheMisses = 0;
+  cacheInvalidations = 0;
+  cacheEvictions = 0;
+}
+
+export function getDailyMedSegmentationCacheStats(): {
+  size: number;
+  maxEntries: number;
+  drugMatcherSize: number;
+  hits: number;
+  misses: number;
+  invalidations: number;
+  evictions: number;
+} {
+  return {
+    size: segmentationCache.size,
+    maxEntries: MAX_SEGMENTATION_CACHE_ENTRIES,
+    drugMatcherSize: drugMatcherCache.size,
+    hits: cacheHits,
+    misses: cacheMisses,
+    invalidations: cacheInvalidations,
+    evictions: cacheEvictions,
+  };
+}
+
+/**
+ * Computes a deterministic content fingerprint across version, attribution metadata,
+ * and every section title/text so in-place document updates automatically invalidate
+ * the cached segmentation entry.
+ */
+export function computeDailyMedRecordFingerprint(record: DailyMedRecord): string {
+  const hash = createHash("sha256");
+  const updateField = (value: unknown) => {
+    const str = String(value ?? "");
+    hash.update(String(str.length));
+    hash.update(":");
+    hash.update(str);
+    hash.update("\0");
+  };
+
+  updateField(record.ingredientRxNormCui);
+  updateField(record.ingredientName);
+  updateField(record.setId);
+  updateField(record.publishedDate);
+  updateField(record.labelTitle);
+  updateField(record.source?.sourceName);
+  updateField(record.source?.sourceUrl);
+  updateField(record.sections?.length ?? 0);
+
+  for (const section of record.sections ?? []) {
+    updateField(section.title);
+    updateField(section.text);
+  }
+
+  return hash.digest("hex");
+}
+
+function getCompiledDrugMatcher(drugName: string): CompiledDrugMatcher | undefined {
+  const normalizedName = normalizeDrugName(drugName);
+  if (!normalizedName) return undefined;
+
+  const cached = drugMatcherCache.get(normalizedName);
+  if (cached) {
+    drugMatcherCache.delete(normalizedName);
+    drugMatcherCache.set(normalizedName, cached);
+    return cached;
+  }
+
+  const escaped = normalizedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matcher: CompiledDrugMatcher = {
+    normalizedName,
+    regex: new RegExp(`\\b${escaped}\\b`, "i"),
+  };
+
+  if (drugMatcherCache.size >= MAX_DRUG_MATCHER_CACHE_ENTRIES) {
+    const oldestKey = drugMatcherCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      drugMatcherCache.delete(oldestKey);
+    }
+  }
+  drugMatcherCache.set(normalizedName, matcher);
+  return matcher;
+}
+
+function normalizedTextMatchesDrug(
+  normalizedText: string,
+  matcher: CompiledDrugMatcher | undefined,
+): boolean {
+  if (!normalizedText || !matcher) return false;
+  // Fast substring short-circuit: a word-boundary match cannot exist without the substring.
+  if (!normalizedText.includes(matcher.normalizedName)) return false;
+  return matcher.regex.test(normalizedText);
+}
+
+function captureSnapshot(record: DailyMedRecord): RawRecordSnapshot {
+  return {
+    ingredientRxNormCui: record.ingredientRxNormCui,
+    ingredientName: record.ingredientName,
+    setId: record.setId,
+    publishedDate: record.publishedDate,
+    labelTitle: record.labelTitle,
+    sourceName: record.source?.sourceName,
+    sourceUrl: record.source?.sourceUrl,
+    sections: (record.sections ?? []).map((section) => ({
+      title: section.title,
+      text: section.text,
+    })),
+  };
+}
+
+function matchesRawSnapshot(
+  snapshot: RawRecordSnapshot,
+  record: DailyMedRecord,
+): boolean {
+  if (
+    snapshot.ingredientRxNormCui !== record.ingredientRxNormCui ||
+    snapshot.ingredientName !== record.ingredientName ||
+    snapshot.setId !== record.setId ||
+    snapshot.publishedDate !== record.publishedDate ||
+    snapshot.labelTitle !== record.labelTitle ||
+    snapshot.sourceName !== record.source?.sourceName ||
+    snapshot.sourceUrl !== record.source?.sourceUrl
+  ) {
+    return false;
+  }
+  const sections = record.sections ?? [];
+  if (snapshot.sections.length !== sections.length) {
+    return false;
+  }
+  for (let i = 0; i < sections.length; i++) {
+    if (
+      snapshot.sections[i].title !== sections[i].title ||
+      snapshot.sections[i].text !== sections[i].text
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getPreparedDailyMedRecord(record: DailyMedRecord): PreparedDailyMedRecord {
+  const logicalKey = `${record.ingredientRxNormCui ?? ""}|${record.setId ?? ""}`;
+  const existing = segmentationCache.get(logicalKey);
+
+  // Fast path: JS strings are immutable, so exact reference/value equality across
+  // all metadata and section fields avoids redundant SHA-256 hashing across pairs
+  // while still immediately detecting in-place edits or array mutations.
+  if (existing && matchesRawSnapshot(existing.snapshot, record)) {
+    cacheHits++;
+    segmentationCache.delete(logicalKey);
+    segmentationCache.set(logicalKey, existing);
+    return existing.prepared;
+  }
+
+  const fingerprint = computeDailyMedRecordFingerprint(record);
+
+  if (existing) {
+    if (existing.fingerprint === fingerprint) {
+      cacheHits++;
+      existing.snapshot = captureSnapshot(record);
+      segmentationCache.delete(logicalKey);
+      segmentationCache.set(logicalKey, existing);
+      return existing.prepared;
+    }
+    cacheInvalidations++;
+  }
+
+  cacheMisses++;
+
+  const sourceName = record.source?.sourceName ?? "DailyMed";
+  const sourceVersion = record.publishedDate ? `SPL ${record.publishedDate}` : record.labelTitle;
+  const sourceUrl = record.source?.sourceUrl ?? `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${record.setId}`;
+  const preparedSections: PreparedSection[] = [];
+
+  for (const section of record.sections ?? []) {
+    const rawStatements = segmentClinicalStatements(section.text, section.title);
+    const preparedStatements: PreparedStatement[] = rawStatements.map((statement) => ({
+      text: statement.text,
+      normalizedText: normalizeDrugName(statement.text),
+      context: statement.context,
+      normalizedContext: statement.context ? normalizeDrugName(statement.context) : undefined,
+    }));
+    preparedSections.push({
+      title: section.title,
+      normalizedTitle: normalizeDrugName(section.title),
+      statements: preparedStatements,
+    });
+  }
+
+  const prepared: PreparedDailyMedRecord = {
+    normalizedIngredientName: normalizeDrugName(record.ingredientName),
+    sourceName,
+    sourceVersion,
+    sourceUrl,
+    sections: preparedSections,
+  };
+
+  if (!existing && segmentationCache.size >= MAX_SEGMENTATION_CACHE_ENTRIES) {
+    const oldestKey = segmentationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      segmentationCache.delete(oldestKey);
+      cacheEvictions++;
+    }
+  }
+
+  segmentationCache.set(logicalKey, {
+    fingerprint,
+    snapshot: captureSnapshot(record),
+    prepared,
+  });
+  return prepared;
+}
 
 export function cleanClinicalText(value: string): string {
   return value
@@ -45,36 +394,36 @@ export function segmentClinicalStatements(
   _sectionTitle: string,
 ): Array<{ text: string; context?: string }> {
   const protectedText = rawText
-    .replace(/(\d+)\.(\d+)/g, "$1___DECIMAL___$2")
-    .replace(/\b(e\.g\.)/gi, "eg___ABBR___")
-    .replace(/\b(i\.e\.)/gi, "ie___ABBR___")
-    .replace(/\b(vs\.)/gi, "vs___ABBR___")
-    .replace(/\b(approx\.)/gi, "approx___ABBR___");
+    .replace(DECIMAL_RE, "$1___DECIMAL___$2")
+    .replace(EG_RE, "eg___ABBR___")
+    .replace(IE_RE, "ie___ABBR___")
+    .replace(VS_RE, "vs___ABBR___")
+    .replace(APPROX_RE, "approx___ABBR___");
 
   const blocks = protectedText
-    .replace(/\s+(?=(?:Clinical Impact:|Intervention:|Examples:|Table\s+\d+:))/gi, "\n")
-    .replace(/\s+(?=(?:Patients taking|For patients taking|Concomitant use|Coadministration with)\b)/gi, "\n")
-    .replace(/(?<=\b(?:daily|once daily|per day))\s+(?=(?:[A-Za-z][A-Za-z/-]*(?:\s+[A-Za-z][A-Za-z/-]*){0,3})\s+(?:Do not exceed|Avoid|Contraindicated|Reduce|Limit)\b)/gi, "\n")
-    .replace(/(?<=\b(?:daily|once daily|per day)\s*\)\*?|\bgrapefruit juice\*?)\s+(?=[A-Z][a-z]+\s+[a-z])/g, "\n")
-    .split(/(?:[\r\n]+|\s*[•·▪]\s*)/);
+    .replace(BLOCK_LABEL_RE, "\n")
+    .replace(BLOCK_CONTEXT_RE, "\n")
+    .replace(BLOCK_DOSING_ROW_RE, "\n")
+    .replace(BLOCK_JUICE_RE, "\n")
+    .split(BLOCK_SPLIT_RE);
 
   const statements: Array<{ text: string; context?: string }> = [];
   let context: string | undefined;
   for (const block of blocks) {
-    const sentences = block.trim().split(/(?<=[.!?])\s*(?=[A-Z0-9])/);
+    const sentences = block.trim().split(SENTENCE_BOUNDARY_RE);
     for (const rawSentence of sentences) {
       const restored = rawSentence
-        .replace(/___DECIMAL___/g, ".")
-        .replace(/___ABBR___/g, ".");
+        .replace(RESTORE_DECIMAL_RE, ".")
+        .replace(RESTORE_ABBR_RE, ".");
       const text = cleanClinicalText(restored);
       if (!text) continue;
 
-      if (/^(?:Patients taking|For patients taking|Concomitant use|Coadministration with)\b/i.test(text) && text.length <= 180) {
+      if (CONTEXT_PREFIX_RE.test(text) && text.length <= 180) {
         context = text;
       }
 
       // A context-only table heading is retained for the next recommendation row.
-      if (text.length >= 10 && /[a-z]/i.test(text)) {
+      if (text.length >= 10 && ALPHA_RE.test(text)) {
         statements.push({ text, context });
       }
     }
@@ -86,21 +435,81 @@ function normalizeDrugName(value: string): string {
   return value
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/\b(?:hydrochloride|sodium|potassium|calcium|fumarate|maleate|succinate|tartrate|mesylate|hcl)\b/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(NORMALIZE_SALT_RE, " ")
+    .replace(WHITESPACE_RE, " ")
     .trim();
 }
 
 export function textMentionsDrug(text: string, drugName: string): boolean {
-  const name = normalizeDrugName(drugName);
-  if (!text || !name) return false;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\b`, "i").test(normalizeDrugName(text));
+  if (!text) return false;
+  const matcher = getCompiledDrugMatcher(drugName);
+  if (!matcher) return false;
+  return normalizedTextMatchesDrug(normalizeDrugName(text), matcher);
 }
 
 export function isTableDump(text: string): boolean {
-  return /\b(?:Interacting Agents Prescribing Recommendations|Geometric Mean Ratio|No Effect\s*=\s*1|Coadministered Drug or Grapefruit Juice)\b/i.test(text) ||
-    (text.length > 900 && (text.match(/\b(?:Clinical Impact|Intervention|Examples):/gi) ?? []).length > 1);
+  return TABLE_DUMP_PRIMARY_RE.test(text) ||
+    (text.length > 900 && (text.match(TABLE_DUMP_LABEL_RE) ?? []).length > 1);
+}
+
+function extractUnitsInternal(
+  dailyEvidence: DailyMedRecord[],
+  drugAName: string,
+  drugBName: string,
+  includeAllUnits: boolean,
+): { directUnits: EvidenceUnit[]; allUnits: EvidenceUnit[] } {
+  const allUnits: EvidenceUnit[] = [];
+  const directUnits: EvidenceUnit[] = [];
+  const matcherA = getCompiledDrugMatcher(drugAName);
+  const matcherB = getCompiledDrugMatcher(drugBName);
+
+  for (const record of dailyEvidence) {
+    const prepared = getPreparedDailyMedRecord(record);
+    const ownIsA = normalizedTextMatchesDrug(prepared.normalizedIngredientName, matcherA);
+    const ownIsB = normalizedTextMatchesDrug(prepared.normalizedIngredientName, matcherB);
+    if (!ownIsA && !ownIsB) continue;
+
+    const ownMatcher = ownIsA ? matcherA : matcherB;
+    const otherMatcher = ownIsA ? matcherB : matcherA;
+
+    for (const section of prepared.sections) {
+      const sectionNamesOther = normalizedTextMatchesDrug(section.normalizedTitle, otherMatcher);
+      for (const statement of section.statements) {
+        const namesOther =
+          sectionNamesOther ||
+          normalizedTextMatchesDrug(statement.normalizedText, otherMatcher) ||
+          Boolean(
+            statement.normalizedContext &&
+              normalizedTextMatchesDrug(statement.normalizedContext, otherMatcher),
+          );
+
+        if (!namesOther && !includeAllUnits) {
+          continue;
+        }
+
+        const unit: EvidenceUnit = {
+          sourceName: prepared.sourceName,
+          sourceVersion: prepared.sourceVersion,
+          sourceUrl: prepared.sourceUrl,
+          sourceSection: section.title,
+          text: statement.text,
+          context: statement.context,
+          mentionsOtherDrug: namesOther,
+          mentionsOwnDrug:
+            sectionNamesOther ||
+            normalizedTextMatchesDrug(statement.normalizedText, ownMatcher),
+        };
+        if (includeAllUnits) {
+          allUnits.push(unit);
+        }
+        if (namesOther) {
+          directUnits.push(unit);
+        }
+      }
+    }
+  }
+
+  return { directUnits, allUnits };
 }
 
 export function extractEvidenceUnits(
@@ -108,42 +517,7 @@ export function extractEvidenceUnits(
   drugAName: string,
   drugBName: string,
 ): { directUnits: EvidenceUnit[]; allUnits: EvidenceUnit[] } {
-  const allUnits: EvidenceUnit[] = [];
-  const directUnits: EvidenceUnit[] = [];
-
-  for (const record of dailyEvidence) {
-    const ownIsA = textMentionsDrug(record.ingredientName, drugAName);
-    const ownIsB = textMentionsDrug(record.ingredientName, drugBName);
-    if (!ownIsA && !ownIsB) continue;
-    const ownDrug = ownIsA ? drugAName : drugBName;
-    const otherDrug = ownIsA ? drugBName : drugAName;
-    const sourceName = record.source?.sourceName ?? "DailyMed";
-    const sourceVersion = record.publishedDate ? `SPL ${record.publishedDate}` : record.labelTitle;
-    const sourceUrl = record.source?.sourceUrl ?? `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${record.setId}`;
-
-    for (const section of record.sections) {
-      const sectionNamesOther = textMentionsDrug(section.title, otherDrug);
-      for (const statement of segmentClinicalStatements(section.text, section.title)) {
-        const namesOther = textMentionsDrug(statement.text, otherDrug) ||
-          Boolean(statement.context && textMentionsDrug(statement.context, otherDrug)) ||
-          sectionNamesOther;
-        const unit: EvidenceUnit = {
-          sourceName,
-          sourceVersion,
-          sourceUrl,
-          sourceSection: section.title,
-          text: statement.text,
-          context: statement.context,
-          mentionsOtherDrug: namesOther,
-          mentionsOwnDrug: textMentionsDrug(statement.text, ownDrug) || sectionNamesOther,
-        };
-        allUnits.push(unit);
-        if (namesOther) directUnits.push(unit);
-      }
-    }
-  }
-
-  return { directUnits, allUnits };
+  return extractUnitsInternal(dailyEvidence, drugAName, drugBName, true);
 }
 
 export const NEGATIVE_INTERACTION_PATTERN =
@@ -165,6 +539,8 @@ const CATEGORY_PATTERNS: Record<Exclude<EvidenceCategory, "interaction" | "sever
   warning_symptoms: WARNING_SYMPTOM_CUE_PATTERN,
   patient_factors: /\b(?:patient factors?|predispos\w*|risk factors?|elderly|older adults?|(?:renal|hepatic|kidney|liver)\s+(?:impairment|insufficiency|disease|dysfunction|failure)|poor\s+metabolizers?|pregnan\w*|pediatric|children|age\s+(?:over|greater|above))\b/i,
 };
+
+const ALL_CATEGORY_PATTERNS: readonly RegExp[] = Object.values(CATEGORY_PATTERNS);
 
 function uniqueRefs(refs: EvidenceRef[]): EvidenceRef[] {
   return [...new Map(refs.map((ref) => [`${ref.sourceName}|${ref.sourceVersion}|${ref.sourceUrl}|${ref.sourceSection}`, ref])).values()];
@@ -227,39 +603,12 @@ export function isSubstantiallyDuplicateOfMainEffect(
   // 3. Preserve distinct warning/reporting cues present in candidate that are NOT in mainEffect
   const hasDistinctWarningCue =
     (WARNING_SYMPTOM_CUE_PATTERN.test(candidateText) ||
-      /\b(?:instruct patients?|contact (?:your )?healthcare)\b/i.test(candidateText)) &&
+      DISTINCT_WARNING_INSTRUCTION_RE.test(candidateText)) &&
     !(WARNING_SYMPTOM_CUE_PATTERN.test(mainEffectText) ||
-      /\b(?:instruct patients?|contact (?:your )?healthcare)\b/i.test(mainEffectText));
+      DISTINCT_WARNING_INSTRUCTION_RE.test(mainEffectText));
 
   // Preserve distinct patient-observable physical symptom descriptors present in candidate that are NOT in mainEffect
-  const symptomDescriptors = [
-    /\b(?:muscle )?pain\b/i,
-    /\btenderness\b/i,
-    /\bweakness\b/i,
-    /\bcramps?\b/i,
-    /\bdark urine\b/i,
-    /\brash\b/i,
-    /\bpruritus\b/i,
-    /\bdizziness\b/i,
-    /\blightheadedness\b/i,
-    /\bnausea\b/i,
-    /\bvomiting\b/i,
-    /\bdiarrhea\b/i,
-    /\bpalpitations?\b/i,
-    /\bedema\b/i,
-    /\bswelling\b/i,
-    /\bjaundice\b/i,
-    /\bfever\b/i,
-    /\bchills\b/i,
-    /\bbruising\b/i,
-    /\bhematuria\b/i,
-    /\bmelena\b/i,
-    /\bheadache\b/i,
-    /\bfatigue\b/i,
-    /\bmalaise\b/i,
-  ];
-
-  const candidateHasDistinctSymptom = symptomDescriptors.some(
+  const candidateHasDistinctSymptom = SYMPTOM_DESCRIPTORS.some(
     (re) => re.test(candidateText) && !re.test(mainEffectText),
   );
 
@@ -268,16 +617,7 @@ export function isSubstantiallyDuplicateOfMainEffect(
   }
 
   // 4. Preserve distinct organ/clinical outcomes (e.g. acute renal failure vs myopathy)
-  const outcomeDescriptors = [
-    /\b(?:renal failure|kidney failure|acute renal failure)\b/i,
-    /\b(?:myopathy|myalgia|rhabdomyolysis)\b/i,
-    /\b(?:bleeding|hemorrhag\w*)\b/i,
-    /\b(?:arrhythmia|prolonged qt|torsades)\b/i,
-    /\b(?:hypotension|blood pressure)\b/i,
-    /\b(?:toxicity)\b/i,
-  ];
-
-  for (const re of outcomeDescriptors) {
+  for (const re of OUTCOME_DESCRIPTORS) {
     const inCandidate = re.test(candidateText);
     const inMain = re.test(mainEffectText);
     if (inCandidate && !inMain) {
@@ -288,7 +628,7 @@ export function isSubstantiallyDuplicateOfMainEffect(
   // A longer statement that merely repeats the same adverse outcome often
   // adds unrelated table rows or other interacting drugs. Keep Q5 focused on
   // a distinct symptom/warning when one exists; otherwise suppress the repeat.
-  if (outcomeDescriptors.some((re) => re.test(candidateText) && re.test(mainEffectText))) {
+  if (OUTCOME_DESCRIPTORS.some((re) => re.test(candidateText) && re.test(mainEffectText))) {
     return true;
   }
 
@@ -298,20 +638,12 @@ export function isSubstantiallyDuplicateOfMainEffect(
   }
 
   // 6. Token-level overlap similarity for rephrased statements of the exact same outcome
-  const stopWords = new Set([
-    "a", "an", "the", "and", "or", "of", "to", "in", "with", "by", "for", "on", "at",
-    "is", "are", "was", "were", "be", "been", "being", "may", "can", "will", "should",
-    "use", "concomitant", "administration", "coadministration", "co-administration",
-    "administered", "taking", "patients", "risk", "increased", "increases", "increasing",
-    "elevated", "elevates", "resulting", "results", "leads", "leading", "causes", "causing",
-  ]);
-
   const candidateWords = normCandidate
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !stopWords.has(w));
+    .split(WHITESPACE_RE)
+    .filter((w) => w.length > 2 && !DUPLICATE_STOP_WORDS.has(w));
   const mainWords = normMain
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !stopWords.has(w));
+    .split(WHITESPACE_RE)
+    .filter((w) => w.length > 2 && !DUPLICATE_STOP_WORDS.has(w));
 
   if (candidateWords.length > 0 && mainWords.length > 0) {
     const intersection = candidateWords.filter((w) => mainWords.includes(w));
@@ -337,7 +669,7 @@ export class EvidenceCategoryEngine {
   ) {
     this.drugAName = drugAName;
     this.drugBName = drugBName;
-    this.directUnits = extractEvidenceUnits(dailyEvidence, drugAName, drugBName).directUnits;
+    this.directUnits = extractUnitsInternal(dailyEvidence, drugAName, drugBName, false).directUnits;
   }
 
   private answerFromDirect(
@@ -351,38 +683,34 @@ export class EvidenceCategoryEngine {
       .filter((unit) => {
         if (isTableDump(unit.text) || !pattern.test(unit.text)) return false;
         if (category === "main_effect" &&
-          /\b(?:concentration|exposure|plasma|serum|AUC|Cmax|clearance)\b/i.test(unit.text) &&
-          !/\b(?:risk|adverse|myopathy|bleeding|hemorrhag|toxicity|response)\b/i.test(unit.text)) return false;
-        if (category === "main_effect" && /\bpatients?\s+(?:with|taking)\b.{0,120}\b(?:risk factor|renal|hepatic|pregnan|elderly|age)\b/i.test(unit.text)) return false;
+          MAIN_EFFECT_PK_RE.test(unit.text) &&
+          !MAIN_EFFECT_CLINICAL_RE.test(unit.text)) return false;
+        if (category === "main_effect" && MAIN_EFFECT_PATIENT_RE.test(unit.text)) return false;
 
         // For symptoms_effects: do not copy generic clinical effect statements as symptoms, nor monitoring instructions
         if (category === "symptoms_effects") {
-          if (/^\s*(?:monitor|check|measure|assess|obtain)\b/i.test(unit.text)) {
+          if (SYMPTOM_MONITOR_PREFIX_RE.test(unit.text)) {
             return false;
           }
 
-          if (/\b(?:medicines?|drugs?)\s+used\s+to\s+treat\b/i.test(unit.text)) {
+          if (SYMPTOM_MEDICINES_TREATED_RE.test(unit.text)) {
             return false;
           }
 
           // Exclude dosing-restriction rows and prescribing limits from Q5
           // unless they also describe specific patient-facing symptoms.
           const isDosingRestriction =
-            /\b(?:do not exceed|should not exceed|maximum(?:\s+recommended)?\s+dose|avoid\s+(?:large\s+quantities|concomitant\s+use|grapefruit\s+juice))\b/i.test(
-              unit.text,
-            ) &&
-            !/\b(?:pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|bleeding|bruising|jaundice|fever|chills|swelling|edema|palpitations?|headache|fatigue)\b/i.test(
-              unit.text,
-            );
+            SYMPTOM_DOSING_RESTRICTION_RE.test(unit.text) &&
+            !SYMPTOM_SPECIFIC_RESTRICTION_EXEMPT_RE.test(unit.text);
           if (isDosingRestriction) {
             return false;
           }
 
           const isGenericRiskStatement =
-            /\b(?:increas\w*|decreas\w*|elevat\w*|reduc\w*)\s+(?:the\s+)?risk\s+of\s+(?:severe\s+|increased\s+)?(?:toxicity|adverse reactions?|adverse events?|complications?)\b/i.test(unit.text) ||
-            /\b(?:leads?\s+to|causes?|results?\s+in|may\s+cause)\s+(?:severe\s+)?(?:toxicity|adverse reactions?|adverse events?)\b/i.test(unit.text);
+            SYMPTOM_GENERIC_RISK_RE.test(unit.text) ||
+            SYMPTOM_GENERIC_CAUSE_RE.test(unit.text);
           const hasSpecificSymptomDescriptors =
-            /\b(?:symptoms?|signs?|pain|tenderness|weakness|cramps?|dark urine|rash|pruritus|dizziness|lightheadedness|nausea|vomiting|diarrhea|arrhythmia|palpitations?|edema|swelling|jaundice|fever|chills|bruising|hematuria|melena|headache|fatigue|malaise|myopathy|myalgia|rhabdomyolysis|acute renal failure|renal failure|kidney failure)\b/i.test(unit.text);
+            SYMPTOM_SPECIFIC_DESC_RE.test(unit.text);
 
           if (isGenericRiskStatement && !hasSpecificSymptomDescriptors) {
             return false;
@@ -401,7 +729,7 @@ export class EvidenceCategoryEngine {
         return { unit, answer };
       })
       .filter(({ answer }) => {
-        const sentenceCount = answer.split(/(?<=[.!?])\s+/).filter(Boolean).length;
+        const sentenceCount = answer.split(SENTENCE_COUNT_RE).filter(Boolean).length;
         if (answer.length > 600 || sentenceCount > 5) return false;
         if (excludedAnswer) {
           const normAns = ensurePeriod(answer).toLowerCase();
@@ -447,7 +775,7 @@ export class EvidenceCategoryEngine {
       (candidate) =>
         !NEGATIVE_INTERACTION_PATTERN.test(candidate.text) &&
         (POSITIVE_INTERACTION_CUE_PATTERN.test(candidate.text) ||
-          Object.values(CATEGORY_PATTERNS).some((re) => re.test(candidate.text))),
+          ALL_CATEGORY_PATTERNS.some((re) => re.test(candidate.text))),
     );
 
     if (positiveUnit) {

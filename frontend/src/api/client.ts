@@ -224,10 +224,13 @@ export async function getDrugInformation(
   }
 }
 
+export const INTERACTION_CHECK_TIMEOUT_MS = 60_000;
+
 export async function checkInteractions(
   rxNormCuis: string[],
   medications?: Medication[],
   signal?: AbortSignal,
+  timeoutMs: number = INTERACTION_CHECK_TIMEOUT_MS,
 ): Promise<AnalysisResponse> {
   if (!rxNormCuis || rxNormCuis.length < 2) {
     throw new ApiError(
@@ -269,6 +272,24 @@ export async function checkInteractions(
     }));
   }
 
+  const combinedController = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => combinedController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      combinedController.abort();
+    } else {
+      signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timeoutHandle =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          combinedController.abort();
+        }, timeoutMs)
+      : undefined;
+
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -277,7 +298,7 @@ export async function checkInteractions(
         Accept: "application/json",
       },
       body: JSON.stringify(requestBody),
-      signal,
+      signal: combinedController.signal,
     });
 
     if (!response.ok) {
@@ -300,6 +321,13 @@ export async function checkInteractions(
 
     return data;
   } catch (error: unknown) {
+    if (timedOut) {
+      const timeoutSec = Math.round(timeoutMs / 1000);
+      throw new ApiError(
+        `Analysis timed out after ${timeoutSec} seconds. The server may be waking up or processing a large regimen — please retry or split combination products into smaller groups.`,
+        408,
+      );
+    }
     if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
@@ -315,6 +343,13 @@ export async function checkInteractions(
     throw new ApiError(
       "Unable to complete interaction analysis. Please ensure the backend server and database are running.",
     );
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
+    }
+    if (signal) {
+      signal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 

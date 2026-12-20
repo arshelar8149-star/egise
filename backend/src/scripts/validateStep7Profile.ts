@@ -14,7 +14,7 @@ async function runStep7Validation(): Promise<void> {
   if (!mongoUri) {
     throw new Error("MONGODB_URI is not set in environment.");
   }
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, { autoIndex: false });
   console.log("✓ Connected to MongoDB directly for assertions & cleanup.");
 
   const testUserEmail = `step7_user_${Date.now()}@clinic.org`;

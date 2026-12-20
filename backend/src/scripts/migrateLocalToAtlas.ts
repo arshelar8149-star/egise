@@ -21,12 +21,12 @@ if (!ATLAS_MONGODB_URI) {
 async function migrate(): Promise<void> {
   const localConnection =
     await mongoose
-      .createConnection(LOCAL_MONGODB_URI)
+      .createConnection(LOCAL_MONGODB_URI, { autoIndex: false })
       .asPromise();
 
   const atlasConnection =
     await mongoose
-      .createConnection(ATLAS_MONGODB_URI)
+      .createConnection(ATLAS_MONGODB_URI, { autoIndex: false })
       .asPromise();
 
   try {
