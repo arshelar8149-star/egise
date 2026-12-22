@@ -366,8 +366,12 @@ async function run(): Promise<void> {
     assert.equal(simAmio.ddinterInteraction?.level, "Major");
     assert.equal(simAmio.interaction?.eventCount, 1868);
     assert.equal(
-      simAmio.clinicalExplanation?.answers.symptomsAndEffects.answer,
-      "Not established in the available evidence.",
+      (simAmio.clinicalExplanation?.answers.symptomsAndEffects as { isFallback?: boolean } | undefined)?.isFallback,
+      true,
+    );
+    assert.match(
+      simAmio.clinicalExplanation?.answers.symptomsAndEffects.answer ?? "",
+      /^Specific symptoms, effects, or warning signs for this pair were not described in the checked sources\./,
     );
 
     const simWarf = pairResults.find(

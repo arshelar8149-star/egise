@@ -114,8 +114,13 @@ export default function ResultsPage({
       } else {
         searchParams.set("tab", tab);
       }
+      const nextPath =
+        window.location.pathname === "/matrix" ||
+        window.location.pathname === "/network"
+          ? VIEW_ROUTES.results
+          : window.location.pathname;
       const newSearch = searchParams.toString();
-      const newUrl = `${window.location.pathname}${newSearch ? `?${newSearch}` : ""}${window.location.hash}`;
+      const newUrl = `${nextPath}${newSearch ? `?${newSearch}` : ""}${window.location.hash}`;
       window.history.replaceState(window.history.state, "", newUrl);
     }
   }
@@ -190,7 +195,18 @@ export default function ResultsPage({
     }
 
     if (filter === "EVIDENCE_NOT_AVAILABLE") {
-      return !ddinter && !twosides;
+      const hasClinicalAnswers = Boolean(
+        pairResult?.clinicalExplanation?.answers &&
+          Object.values(pairResult.clinicalExplanation.answers).some(
+            (ans) =>
+              ans &&
+              !ans.isFallback &&
+              (ans.evidenceScope === "exact_pair" || ans.evidenceScope === "drug_class") &&
+              Array.isArray(ans.evidence) &&
+              ans.evidence.length > 0,
+          ),
+      );
+      return !ddinter && !twosides && !hasClinicalAnswers;
     }
 
     return true;
@@ -366,16 +382,20 @@ export default function ResultsPage({
       <div className="border-b border-[var(--egise-border)] pb-3">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Tabs */}
-          <div className="relative max-w-full">
+          <div className="max-w-full">
             <div
-              className="flex items-center gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:none] [-webkit-overflow-scrolling:touch]"
+              className="flex flex-wrap items-center gap-1.5"
               role="tablist"
               aria-label="Analysis Results Tabs"
             >
               <button
                 type="button"
+                role="tab"
+                id="tab-pairs"
+                aria-selected={activeTab === "pairs"}
+                aria-controls="panel-pairs"
                 onClick={() => handleTabSelect("pairs")}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition sm:px-4 ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${
                   activeTab === "pairs"
                     ? "bg-[var(--egise-primary)] text-white shadow-xs"
                     : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
@@ -386,8 +406,12 @@ export default function ResultsPage({
 
               <button
                 type="button"
+                role="tab"
+                id="tab-matrix"
+                aria-selected={activeTab === "matrix"}
+                aria-controls="panel-matrix"
                 onClick={() => handleTabSelect("matrix")}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition sm:px-4 ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${
                   activeTab === "matrix"
                     ? "bg-[var(--egise-primary)] text-white shadow-xs"
                     : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
@@ -398,8 +422,12 @@ export default function ResultsPage({
 
               <button
                 type="button"
+                role="tab"
+                id="tab-network"
+                aria-selected={activeTab === "network"}
+                aria-controls="panel-network"
                 onClick={() => handleTabSelect("network")}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition sm:px-4 ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${
                   activeTab === "network"
                     ? "bg-[var(--egise-primary)] text-white shadow-xs"
                     : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
@@ -410,8 +438,12 @@ export default function ResultsPage({
 
               <button
                 type="button"
+                role="tab"
+                id="tab-drugs"
+                aria-selected={activeTab === "drugs"}
+                aria-controls="panel-drugs"
                 onClick={() => handleTabSelect("drugs")}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition sm:px-4 ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${
                   activeTab === "drugs"
                     ? "bg-[var(--egise-primary)] text-white shadow-xs"
                     : "text-[var(--egise-text-secondary)] hover:bg-[var(--egise-card-hover)] hover:text-[var(--egise-text)]"
@@ -420,18 +452,16 @@ export default function ResultsPage({
                 Medication Details ({medicationCount})
               </button>
             </div>
-
-            {/* Subtle mobile edge fade swipe indicator */}
-            <div
-              className="pointer-events-none absolute right-0 top-0 bottom-1.5 w-6 bg-gradient-to-l from-[var(--egise-background)] to-transparent sm:hidden"
-              aria-hidden="true"
-            />
           </div>
 
           {/* Filters */}
           {hasAnalyzed && activeTab === "pairs" && (
-            <div className="relative max-w-full">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
+            <div className="max-w-full">
+              <div
+                role="group"
+                aria-label="Filter interaction findings by severity"
+                className="flex flex-wrap items-center gap-1.5 text-xs"
+              >
                 <span className="shrink-0 mr-1 font-medium text-[var(--egise-text-muted)]">
                   Filter:
                 </span>
@@ -488,7 +518,7 @@ export default function ResultsPage({
       ========================================================= */}
       {activeTab === "pairs" && (
         hasAnalyzed ? (
-          <div className="space-y-5">
+          <div id="panel-pairs" role="tabpanel" aria-labelledby="tab-pairs" className="space-y-5">
             {/* Explanation */}
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 shadow-sm">
               <div className="flex items-start gap-3">
@@ -514,9 +544,9 @@ export default function ResultsPage({
                   </h2>
 
                   <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
-                    Each card represents one unique medication pair. An
-                    DDInter provides an interaction classification when evidence
-                    is available. A TWOSIDES PV Signal is a statistical safety
+                    Each card represents one unique medication pair. DDInter
+                    provides an interaction classification when evidence is
+                    available. A TWOSIDES PV Signal is a statistical safety
                     signal. If neither appears, no supported evidence was found
                     in the currently indexed AEGIS sources.
                   </p>
@@ -625,7 +655,7 @@ export default function ResultsPage({
       ========================================================= */}
       {activeTab === "matrix" && (
         hasAnalyzed ? (
-          <div className="space-y-4">
+          <div id="panel-matrix" role="tabpanel" aria-labelledby="tab-matrix" className="space-y-4">
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 shadow-sm">
               <h2 className="text-sm font-semibold text-[var(--egise-text)]">
                 Interaction Matrix
@@ -673,7 +703,7 @@ export default function ResultsPage({
       ========================================================= */}
       {activeTab === "network" && (
         hasAnalyzed ? (
-          <div className="space-y-4">
+          <div id="panel-network" role="tabpanel" aria-labelledby="tab-network" className="space-y-4">
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 shadow-sm">
               <h2 className="text-sm font-semibold text-[var(--egise-text)]">
                 Interaction Network
@@ -682,7 +712,7 @@ export default function ResultsPage({
               <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
                 Each node represents a selected medication. Every evaluated
                 medication pair is shown in the network. Colored lines indicate
-                supported evidence, while black lines indicate that the pair was
+                supported evidence, while neutral lines indicate that the pair was
                 evaluated but no supported interaction evidence was identified.
               </p>
             </div>
@@ -691,7 +721,7 @@ export default function ResultsPage({
               medications={selectedMedications}
               pairResults={pairResults}
               onSelectPair={handleOpenDetails}
-              onSelectDrug={() => setActiveTab("drugs")}
+              onSelectDrug={() => handleTabSelect("drugs")}
             />
           </div>
         ) : (
@@ -744,7 +774,7 @@ export default function ResultsPage({
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div id="panel-drugs" role="tabpanel" aria-labelledby="tab-drugs" className="space-y-5">
             <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
               <h2 className="text-base font-semibold text-[var(--egise-text)]">
                 Medication Details
@@ -765,7 +795,10 @@ export default function ResultsPage({
                 const parsed = parseRxNormConcept(genericProductName);
                 const dosageForm = drug.dosageForm || parsed.dosageForm;
                 const route = drug.route || parsed.route;
-                const strength = drug.strength || parsed.strength;
+                const strength =
+                  parsed.ingredients && parsed.ingredients.length > 1 && parsed.strength
+                    ? parsed.strength
+                    : drug.strength || parsed.strength;
                 const category =
                   drug.dosageFormCategory || parsed.dosageFormCategory || "Other";
 

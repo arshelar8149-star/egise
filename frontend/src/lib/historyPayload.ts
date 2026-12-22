@@ -4,6 +4,7 @@ import {
   generateUniquePairs,
   lookupPairResult,
 } from "./utils";
+import { isFallbackAnswerText } from "./evidenceSources";
 import type {
   AnalysisResponse,
   CreateHistoryPayload,
@@ -93,46 +94,47 @@ export function buildHistoryPayload(
     const ddinterLevel = pairResult?.ddinterInteraction?.level;
     const twosides = pairResult?.interaction;
 
-    let severity: HistorySeverity = "None";
     let summarySeverity: HistoryPairSeverity = "None";
 
     if (ddinterLevel === "Major") {
       major++;
-      severity = "Major";
       summarySeverity = "Major";
     } else if (ddinterLevel === "Moderate") {
       moderate++;
-      severity = "Moderate";
       summarySeverity = "Moderate";
     } else if (ddinterLevel === "Minor") {
       minor++;
-      severity = "Minor";
       summarySeverity = "Minor";
     } else if (ddinterLevel === "Unknown") {
       unknown++;
-      severity = "Unknown";
       summarySeverity = "Unknown";
     } else if (twosides) {
       // Pharmacovigilance association signal without classified DDInter record
       unknown++;
-      severity = "Unknown";
       summarySeverity = "PV Signal";
     } else {
       none++;
-      severity = "None";
       summarySeverity = "None";
     }
 
-    // Extract compact mechanism snippet if one exists in clinical explanation
+    // Extract compact mechanism snippet ONLY when real evidence exists (never fallback text)
     let mechanismSnippet: string | undefined = undefined;
+    const mainAnswer = pairResult?.clinicalExplanation?.answers?.mainEffect;
+    const whyAnswer = pairResult?.clinicalExplanation?.answers?.whyItHappens;
     const rawSnippet =
-      pairResult?.clinicalExplanation?.whatMayHappen ||
-      pairResult?.clinicalExplanation?.answers?.whyItHappens?.answer;
+      (mainAnswer && !mainAnswer.isFallback && mainAnswer.evidenceScope !== "not_reported"
+        ? mainAnswer.answer
+        : undefined) ||
+      (whyAnswer && !whyAnswer.isFallback && whyAnswer.evidenceScope !== "not_reported"
+        ? whyAnswer.answer
+        : undefined) ||
+      (!mainAnswer && !whyAnswer
+        ? pairResult?.clinicalExplanation?.whatMayHappen
+        : undefined);
 
     if (
       typeof rawSnippet === "string" &&
-      rawSnippet.trim().length > 0 &&
-      rawSnippet.trim() !== "Not established in the available evidence."
+      !isFallbackAnswerText(rawSnippet)
     ) {
       const trimmed = rawSnippet.trim();
       mechanismSnippet =

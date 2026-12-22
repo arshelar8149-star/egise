@@ -76,7 +76,10 @@ export default function MedicationTray({
               const parsed = parseRxNormConcept(genericProductName);
               const dosageForm = medication.dosageForm || parsed.dosageForm;
               const route = medication.route || parsed.route;
-              const strength = medication.strength || parsed.strength;
+              const strength =
+                parsed.ingredients && parsed.ingredients.length > 1 && parsed.strength
+                  ? parsed.strength
+                  : medication.strength || parsed.strength;
               const category =
                 medication.dosageFormCategory || parsed.dosageFormCategory || "Other";
 
@@ -86,14 +89,23 @@ export default function MedicationTray({
                   : dosageForm
                 : "Dosage form not established";
 
-              // Check for combination product active ingredients in RxNorm generic name
+              const hasAssociatedBrands =
+                !brandState.isIdentified &&
+                Array.isArray(medication.brandNames) &&
+                medication.brandNames.length > 0;
+
+              // Prefer parsed combination ingredients (clean name + strength, no dosage form leak)
               const constituentIngredients =
-                medication.genericName && medication.genericName.includes(" / ")
-                  ? medication.genericName
-                      .split(" / ")
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  : [];
+                parsed.ingredients && parsed.ingredients.length > 1
+                  ? parsed.ingredients.map((ing) =>
+                      ing.strength ? `${ing.name} (${ing.strength})` : ing.name,
+                    )
+                  : medication.genericName && medication.genericName.includes(" / ")
+                    ? medication.genericName
+                        .split(" / ")
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : [];
               const isCombinationProduct = constituentIngredients.length > 1;
 
               return (
@@ -142,6 +154,10 @@ export default function MedicationTray({
                       {brandState.isIdentified ? (
                         <span className="inline-flex items-center rounded-md border border-[var(--egise-primary)]/25 bg-[var(--egise-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--egise-primary)]">
                           Brand: {brandState.label}
+                        </span>
+                      ) : hasAssociatedBrands ? (
+                        <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-secondary)]">
+                          Generic (SCD)
                         </span>
                       ) : (
                         <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">

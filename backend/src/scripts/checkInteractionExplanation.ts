@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { buildInteractionExplanation, NOT_ESTABLISHED } from "../services/interactionExplanationService.js";
-import { ALL_ANSWER_KEYS } from "../services/evidenceCategoryTypes.js";
+import { buildInteractionExplanation } from "../services/interactionExplanationService.js";
+import { ALL_ANSWER_KEYS, buildFallbackAnswer } from "../services/evidenceCategoryTypes.js";
 
 const ddinter = {
   ddinterIdA: "DDInter1263", drugA: "Naltrexone",
@@ -36,7 +36,19 @@ assert.equal((noLabels.answers as Record<string, unknown>).drugLevelEffect, unde
 assert.equal((noLabels.answers as Record<string, unknown>).warningSymptoms, undefined);
 
 for (const key of ["mainEffect", "whyItHappens", "symptomsAndEffects", "interactionType", "monitoring", "whatToDo", "patientFactors"] as const) {
-  assert.equal(noLabels.answers[key].answer, NOT_ESTABLISHED, `${key} must remain evidence-limited`);
+  assert.equal(noLabels.answers[key].isFallback, true, `${key} must be marked as informational fallback`);
+  assert.equal(noLabels.answers[key].evidenceScope, "not_reported", `${key} must remain evidence-limited`);
+  assert.equal(noLabels.answers[key].evidence.length, 0, `${key} fallback must cite zero evidence`);
+  assert.equal(
+    noLabels.answers[key].answer,
+    buildFallbackAnswer(key, {
+      firstName: "Naltrexone",
+      secondName: "Abacavir",
+      hasInteraction: true,
+      hasSeverity: true,
+      hasManagement: false,
+    }),
+  );
 }
 
 const dailymed = buildInteractionExplanation("1", "2", undefined, [
@@ -51,7 +63,8 @@ const dailymed = buildInteractionExplanation("1", "2", undefined, [
     sections: [],
   },
 ]);
-assert.equal(dailymed.answers.mainEffect.answer, NOT_ESTABLISHED);
+assert.equal(dailymed.answers.mainEffect.isFallback, true);
+assert.equal(dailymed.answers.mainEffect.evidence.length, 0);
 assert.match(dailymed.answers.monitoring.answer, /monitor patients for dizziness/i);
 assert.equal((dailymed.answers as Record<string, unknown>).drugLevelEffect, undefined);
 assert.equal((dailymed.answers as Record<string, unknown>).onset, undefined);
@@ -63,7 +76,8 @@ const unrelatedLabelText = buildInteractionExplanation("1", "2", undefined, [
   },
   { ingredientRxNormCui: "2", ingredientName: "Drug B", setId: "set-d", labelTitle: "Drug B label", sections: [] },
 ]);
-assert.equal(unrelatedLabelText.answers.monitoring.answer, NOT_ESTABLISHED);
+assert.equal(unrelatedLabelText.answers.monitoring.isFallback, true);
+assert.equal(unrelatedLabelText.answers.monitoring.evidence.length, 0);
 assert.ok(!unrelatedLabelText.answers.mainEffect.answer.includes("unrelated label information"));
 
 // Long sentence (> 220 chars) and Q5 combined symptoms + warnings test
@@ -114,7 +128,7 @@ const genericCategories = buildInteractionExplanation("A", "B", undefined, [
 
 // Verify all 7 DailyMed categories are populated
 for (const key of ["mainEffect", "whyItHappens", "symptomsAndEffects", "interactionType", "monitoring", "whatToDo", "patientFactors"] as const) {
-  assert.notEqual(genericCategories.answers[key].answer, NOT_ESTABLISHED, `${key} should be selected from explicit pair-specific evidence`);
+  assert.equal(genericCategories.answers[key].isFallback, false, `${key} should be selected from explicit pair-specific evidence`);
   assert.ok(genericCategories.answers[key].evidence.length > 0, `${key} must cite its evidence`);
 }
 
@@ -153,10 +167,11 @@ const genericEffectOnly = buildInteractionExplanation("1", "2", undefined, [
 
 assert.match(genericEffectOnly.answers.mainEffect.answer, /increases the risk of severe toxicity/i);
 assert.equal(
-  genericEffectOnly.answers.symptomsAndEffects.answer,
-  NOT_ESTABLISHED,
+  genericEffectOnly.answers.symptomsAndEffects.isFallback,
+  true,
   "Generic clinical-effect statement must not be reused as a symptom-specific answer when symptom evidence is missing",
 );
+assert.equal(genericEffectOnly.answers.symptomsAndEffects.evidence.length, 0);
 
 // ---------------------------------------------------------------------------
 // TASK 3 REGRESSION TESTS: Q3 vs Q5 Deduplication & Distinct Evidence Preservation
@@ -180,10 +195,11 @@ const exactDuplicateExplanation = buildInteractionExplanation("1", "2", undefine
 ]);
 assert.match(exactDuplicateExplanation.answers.mainEffect.answer, /increases the risk of severe toxicity/i);
 assert.equal(
-  exactDuplicateExplanation.answers.symptomsAndEffects.answer,
-  NOT_ESTABLISHED,
-  "Case 1: Exact duplicate must NOT be reused in Q5 (Q5 must remain NOT_ESTABLISHED)",
+  exactDuplicateExplanation.answers.symptomsAndEffects.isFallback,
+  true,
+  "Case 1: Exact duplicate must NOT be reused in Q5 (Q5 must use informational fallback)",
 );
+assert.equal(exactDuplicateExplanation.answers.symptomsAndEffects.evidence.length, 0);
 
 // 2. Duplicate wording with punctuation or context-prefix differences
 const prefixDuplicateExplanation = buildInteractionExplanation("1", "2", undefined, [
@@ -203,10 +219,11 @@ const prefixDuplicateExplanation = buildInteractionExplanation("1", "2", undefin
 ]);
 assert.match(prefixDuplicateExplanation.answers.mainEffect.answer, /increases the risk of severe bleeding/i);
 assert.equal(
-  prefixDuplicateExplanation.answers.symptomsAndEffects.answer,
-  NOT_ESTABLISHED,
+  prefixDuplicateExplanation.answers.symptomsAndEffects.isFallback,
+  true,
   "Case 2: Duplicate with prefix or punctuation differences must NOT duplicate into Q5",
 );
+assert.equal(prefixDuplicateExplanation.answers.symptomsAndEffects.evidence.length, 0);
 
 // 3. A duplicated main effect alongside a distinct warning that must remain
 const dupEffectWithDistinctWarning = buildInteractionExplanation("1", "2", undefined, [
@@ -255,12 +272,14 @@ const distinctClinicalMeanings = buildInteractionExplanation("1", "2", undefined
   },
   { ingredientRxNormCui: "2", ingredientName: "Drug Beta", setId: "set-b", labelTitle: "Drug Beta Label", sections: [] },
 ]);
-assert.ok(
-  distinctClinicalMeanings.answers.mainEffect.answer !== NOT_ESTABLISHED,
+assert.equal(
+  distinctClinicalMeanings.answers.mainEffect.isFallback,
+  false,
   "Case 4: Q3 must establish the main clinical effect",
 );
-assert.ok(
-  distinctClinicalMeanings.answers.symptomsAndEffects.answer !== NOT_ESTABLISHED,
+assert.equal(
+  distinctClinicalMeanings.answers.symptomsAndEffects.isFallback,
+  false,
   "Case 4: Q5 must establish the distinct clinical outcome (e.g. acute renal failure or myopathy)",
 );
 assert.notEqual(
@@ -271,9 +290,22 @@ assert.notEqual(
 
 // 5. Missing symptom and warning evidence
 const missingEvidenceExplanation = buildInteractionExplanation("1", "2", undefined, []);
-assert.equal(missingEvidenceExplanation.answers.mainEffect.answer, NOT_ESTABLISHED);
-assert.equal(missingEvidenceExplanation.answers.symptomsAndEffects.answer, NOT_ESTABLISHED);
+assert.equal(missingEvidenceExplanation.answers.mainEffect.isFallback, true);
+assert.equal(missingEvidenceExplanation.answers.symptomsAndEffects.isFallback, true);
 assert.equal(missingEvidenceExplanation.answers.symptomsAndEffects.evidence.length, 0);
+assert.equal(missingEvidenceExplanation.evidenceSources.length, 0);
+assert.equal(
+  missingEvidenceExplanation.answers.whyItHappens.answer,
+  "Mechanism not described in the checked sources. This does not rule out the interaction. Severity and management guidance were also not found in the checked sources.",
+);
+assert.equal(
+  missingEvidenceExplanation.answers.interactionType.answer,
+  "Interaction type not specified in the checked sources. It is unclear whether the interaction affects drug levels (pharmacokinetic), drug effects (pharmacodynamic), or both.",
+);
+assert.equal(
+  missingEvidenceExplanation.answers.patientFactors.answer,
+  "No pair-specific patient factors were identified in the checked sources. This does not mean all patients have the same risk. Age, kidney and liver function, existing medical conditions, and other medicines may affect individual risk.",
+);
 
 // 6. Preservation of all nine canonical questions
 assert.equal(Object.keys(dupEffectWithDistinctWarning.answers).length, 9);

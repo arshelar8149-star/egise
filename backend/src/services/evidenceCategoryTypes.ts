@@ -23,11 +23,15 @@ export const ALL_EVIDENCE_CATEGORIES: EvidenceCategory[] = [
   "patient_factors",
 ];
 
+export type EvidenceScope = "exact_pair" | "drug_class" | "not_reported";
+
 export type EvidenceRef = {
   sourceName: string;
   sourceVersion: string;
   sourceUrl: string;
   sourceSection: string;
+  evidenceScope?: EvidenceScope;
+  matchedClassName?: string;
 };
 
 export type EvidenceUnit = {
@@ -40,6 +44,9 @@ export type EvidenceUnit = {
   context?: string;
   mentionsOtherDrug: boolean;
   mentionsOwnDrug: boolean;
+  evidenceScope?: "exact_pair" | "drug_class";
+  matchedClassName?: string;
+  matchedClassType?: string;
 };
 
 export type CategoryFinding = {
@@ -47,6 +54,8 @@ export type CategoryFinding = {
   answer: string;
   evidence: EvidenceRef[];
   established: boolean;
+  evidenceScope?: EvidenceScope;
+  matchedClassName?: string;
 };
 
 export type CategoryAnswer = CategoryFinding;
@@ -131,3 +140,77 @@ export const ANSWER_KEY_TO_CATEGORY: Record<AnswerKey, EvidenceCategory> = {
 };
 
 export const NOT_ESTABLISHED = "Not established in the available evidence.";
+
+export type FallbackContext = {
+  firstName: string;
+  secondName: string;
+  hasInteraction: boolean;
+  hasSeverity: boolean;
+  hasManagement: boolean;
+};
+
+/**
+ * Exact user-approved informational fallback wording for Q4, Q6, and Q9,
+ * and clear non-fabricating missing-evidence explanations for Q1–Q3, Q5, Q7, and Q8.
+ * Never claims safety, never invents clinical facts, and never implies unavailable
+ * severity or management guidance exists.
+ */
+export function buildFallbackAnswer(
+  key: AnswerKey,
+  ctx: FallbackContext,
+): string {
+  switch (key) {
+    case "isInteraction":
+      return `No confirmed interaction was found in the checked sources for ${ctx.firstName} and ${ctx.secondName}. This does not prove that no interaction exists. Check with a pharmacist or prescriber before changing medications.`;
+    case "severity":
+      return ctx.hasInteraction
+        ? "Severity rating not specified in the checked sources. This does not mean the interaction is mild or safe. Consult a pharmacist or prescriber for clinical risk assessment."
+        : "Severity rating is not available because no confirmed interaction classification was found in the checked sources. This does not mean there is no risk.";
+    case "mainEffect":
+      return ctx.hasSeverity
+        ? "The specific clinical effect of this combination was not described in the checked sources. This does not rule out a potential effect. Review the available severity information or consult a pharmacist or prescriber."
+        : "The specific clinical effect of this combination was not described in the checked sources. This does not rule out a potential effect. Consult a pharmacist or prescriber for clinical guidance.";
+    case "whyItHappens":
+      if (ctx.hasSeverity && ctx.hasManagement) {
+        return "Mechanism not described in the checked sources. This does not rule out the interaction. Review the available severity and management information.";
+      }
+      if (ctx.hasSeverity && !ctx.hasManagement) {
+        return "Mechanism not described in the checked sources. This does not rule out the interaction. Review the available severity information; management guidance was not found in the checked sources.";
+      }
+      if (!ctx.hasSeverity && ctx.hasManagement) {
+        return "Mechanism not described in the checked sources. This does not rule out the interaction. Review the available management information; severity was not specified in the checked sources.";
+      }
+      return "Mechanism not described in the checked sources. This does not rule out the interaction. Severity and management guidance were also not found in the checked sources.";
+    case "symptomsAndEffects":
+      return "Specific symptoms, effects, or warning signs for this pair were not described in the checked sources. This does not mean side effects cannot occur. Seek medical advice if you notice new, worsening, or unexpected symptoms.";
+    case "interactionType":
+      return "Interaction type not specified in the checked sources. It is unclear whether the interaction affects drug levels (pharmacokinetic), drug effects (pharmacodynamic), or both.";
+    case "monitoring":
+      return "No pair-specific monitoring instructions were found in the checked sources. This does not mean monitoring is unnecessary. Ask a pharmacist or prescriber whether symptoms, vital signs, or lab tests should be monitored.";
+    case "whatToDo":
+      return "No pair-specific management instructions were found in the checked sources. Do not start, stop, or change the dose of either medication without consulting your prescriber or pharmacist.";
+    case "patientFactors":
+      return "No pair-specific patient factors were identified in the checked sources. This does not mean all patients have the same risk. Age, kidney and liver function, existing medical conditions, and other medicines may affect individual risk.";
+  }
+}
+
+export const FALLBACK_ANSWER_PREFIXES: readonly string[] = [
+  NOT_ESTABLISHED,
+  "No confirmed interaction was found in the checked sources",
+  "Active ingredients could not be resolved",
+  "Severity rating not specified in the checked sources",
+  "Severity rating is not available because no confirmed interaction",
+  "The specific clinical effect of this combination was not described in the checked sources",
+  "Mechanism not described in the checked sources",
+  "Specific symptoms, effects, or warning signs for this pair were not described in the checked sources",
+  "Interaction type not specified in the checked sources",
+  "No pair-specific monitoring instructions were found in the checked sources",
+  "No pair-specific management instructions were found in the checked sources",
+  "No pair-specific patient factors were identified in the checked sources",
+];
+
+export function isFallbackAnswerText(text?: string | null): boolean {
+  const trimmed = (text ?? "").trim();
+  if (!trimmed) return true;
+  return FALLBACK_ANSWER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}

@@ -1,16 +1,53 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  buildFallbackAnswer,
   consolidateSources,
+  isFallbackAnswerText,
+  isStructuredAnswerEstablished,
   normalizeSourceKey,
-  NOT_ESTABLISHED,
   type ConsolidatedEvidenceSource,
+  type FallbackContext,
 } from "../../lib/evidenceSources";
-import { getRiskLevel, safeHttpUrl } from "../../lib/utils";
-import type { Medication, PairResult } from "../../types";
+import {
+  getMedicationSelectionKey,
+  getRiskLevel,
+  safeHttpUrl,
+} from "../../lib/utils";
+import type {
+  IngredientPairResult,
+  Medication,
+  PairResult,
+} from "../../types";
 import Modal from "../common/Modal";
 import SeverityBadge from "../common/SeverityBadge";
 
 export { consolidateSources, normalizeSourceKey, type ConsolidatedEvidenceSource };
+
+/**
+ * Resolves displayed evidence strictly scoped to the selected constituent
+ * ingredient pair when one is active. Never falls back to parent `pairResult`
+ * evidence for an ingredient pair that has no finding.
+ */
+export function resolveDisplayedPairEvidence(
+  pairResult: PairResult,
+  activeIngredientPair?: IngredientPairResult,
+) {
+  if (activeIngredientPair !== undefined) {
+    return {
+      ddinter: activeIngredientPair.ddinterInteraction,
+      twosides: activeIngredientPair.interaction,
+      clinicalExplanation: activeIngredientPair.clinicalExplanation,
+      scope: "ingredient_pair" as const,
+    };
+  }
+
+  return {
+    ddinter: pairResult.ddinterInteraction,
+    twosides: pairResult.interaction,
+    clinicalExplanation: pairResult.clinicalExplanation,
+    scope: "medication_pair" as const,
+  };
+}
 
 type InteractionDetailsModalProps = {
   isOpen: boolean;
@@ -25,6 +62,9 @@ type Answer = {
   question: string;
   answer: string;
   tone?: "default" | "positive" | "warning" | "critical";
+  scope?: "exact_pair" | "drug_class" | "not_reported";
+  matchedClassName?: string;
+  isFallback?: boolean;
 };
 
 function AnswerCard({
@@ -32,6 +72,9 @@ function AnswerCard({
   question,
   answer,
   tone = "default",
+  scope,
+  matchedClassName,
+  isFallback,
 }: Answer) {
   const toneClasses = {
     default:
@@ -45,10 +88,33 @@ function AnswerCard({
   }[tone];
 
   return (
-    <div id={id} className={`rounded-xl border p-4 scroll-mt-16 ${toneClasses}`}>
-      <p className="text-sm font-semibold text-[var(--egise-text)] break-words">
-        {question}
-      </p>
+    <div id={id} className={`rounded-xl border p-4 scroll-mt-4 ${toneClasses}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-[var(--egise-text)] break-words">
+          {question}
+        </p>
+        {scope === "drug_class" && (
+          <span
+            className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:border-indigo-800/60 dark:bg-indigo-950/30 dark:text-indigo-300"
+            title={matchedClassName ? `Matched via NLM RxClass: ${matchedClassName}` : "Matched via verified drug class"}
+          >
+            Drug class
+          </span>
+        )}
+        {scope === "exact_pair" && !isFallback && (
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+            Exact pair
+          </span>
+        )}
+        {(isFallback || scope === "not_reported") && (
+          <span
+            className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--egise-text-muted)]"
+            title="Not found in checked sources — informational fallback, not clinical evidence"
+          >
+            Info fallback
+          </span>
+        )}
+      </div>
 
       <p className="mt-2 text-sm leading-6 text-[var(--egise-text-secondary)] break-words">
         {answer}
@@ -85,6 +151,11 @@ export default function InteractionDetailsModal({
   const [selectedIngredientPairIndex, setSelectedIngredientPairIndex] =
     useState<number | null>(null);
 
+  // FE-04: Always reset constituent selection when switching pairs or reopening the modal.
+  useEffect(() => {
+    setSelectedIngredientPairIndex(null);
+  }, [pairResult, isOpen]);
+
   if (!pairResult || !firstMedication || !secondMedication) {
     return null;
   }
@@ -92,81 +163,41 @@ export default function InteractionDetailsModal({
   const ingredientPairs = pairResult.ingredientPairResults ?? [];
   const hasMultipleIngredientPairs = ingredientPairs.length > 1;
 
-  // Active constituent pair or fallback to representative medication pair result
+  // Active constituent pair (strictly isolated) or top-level representative medication pair
   const activeIngredientPair =
     selectedIngredientPairIndex !== null &&
     ingredientPairs[selectedIngredientPairIndex]
       ? ingredientPairs[selectedIngredientPairIndex]
       : undefined;
 
-  const ddinter =
-    activeIngredientPair?.ddinterInteraction ??
-    pairResult.ddinterInteraction;
+  const { ddinter, twosides, clinicalExplanation, scope: evidenceScope } =
+    resolveDisplayedPairEvidence(pairResult, activeIngredientPair);
 
-  const twosides =
-    activeIngredientPair?.interaction ??
-    pairResult.interaction;
-
-  const clinicalExplanation =
-    activeIngredientPair?.clinicalExplanation ??
-    pairResult.clinicalExplanation;
+  const isIngredientPairSelected = evidenceScope === "ingredient_pair";
+  const displayFirstName = isIngredientPairSelected
+    ? activeIngredientPair?.firstIngredientName ||
+      activeIngredientPair?.firstIngredientRxNormCui ||
+      firstMedication.name
+    : firstMedication.name;
+  const displaySecondName = isIngredientPairSelected
+    ? activeIngredientPair?.secondIngredientName ||
+      activeIngredientPair?.secondIngredientRxNormCui ||
+      secondMedication.name
+    : secondMedication.name;
 
   const twosidesRisk = getRiskLevel(twosides);
   const hasInteractionEvidence = Boolean(ddinter || twosides);
   const structuredAnswers = clinicalExplanation?.answers;
 
-  const isDirectOrder =
-    pairResult.firstMedicationRxNormCui === firstMedication.rxNormCui;
+  const isDirectOrder = pairResult.firstSelectionKey
+    ? pairResult.firstSelectionKey === getMedicationSelectionKey(firstMedication)
+    : pairResult.firstMedicationRxNormCui === firstMedication.rxNormCui;
   const firstMedIngredients = isDirectOrder
     ? pairResult.firstMedicationIngredients
     : pairResult.secondMedicationIngredients;
   const secondMedIngredients = isDirectOrder
     ? pairResult.secondMedicationIngredients
     : pairResult.firstMedicationIngredients;
-
-  const severityAnswer =
-    structuredAnswers?.severity?.answer ??
-    (ddinter?.level
-      ? `The interaction is classified as ${ddinter.level} by DDInter.`
-      : twosides
-        ? "A TWOSIDES pharmacovigilance signal is present, but TWOSIDES does not provide the DDInter clinical severity classification."
-        : NOT_ESTABLISHED);
-
-  const mainEffectAnswer =
-    structuredAnswers?.mainEffect?.answer ??
-    clinicalExplanation?.whatMayHappen ??
-    NOT_ESTABLISHED;
-
-  const whyAnswer =
-    structuredAnswers?.whyItHappens?.answer ??
-    clinicalExplanation?.whyItMatters ??
-    NOT_ESTABLISHED;
-
-  let symptomAnswer =
-    structuredAnswers?.symptomsAndEffects?.answer ??
-    (clinicalExplanation?.whatToWatchFor?.length
-      ? clinicalExplanation.whatToWatchFor.join(" ")
-      : NOT_ESTABLISHED);
-
-  // Safeguard: Do not display the generic main clinical effect statement as a symptom answer
-  if (
-    symptomAnswer !== NOT_ESTABLISHED &&
-    mainEffectAnswer !== NOT_ESTABLISHED &&
-    (symptomAnswer.trim().toLowerCase() === mainEffectAnswer.trim().toLowerCase() ||
-      isDuplicateOfMainEffect(symptomAnswer, mainEffectAnswer))
-  ) {
-    symptomAnswer = NOT_ESTABLISHED;
-  }
-
-  const actionAnswer =
-    structuredAnswers?.whatToDo?.answer ??
-    clinicalExplanation?.recommendedAction ??
-    NOT_ESTABLISHED;
-
-  const isInteractionEstablished =
-    structuredAnswers?.isInteraction?.answer
-      ? structuredAnswers.isInteraction.answer !== NOT_ESTABLISHED
-      : Boolean(ddinter);
 
   const hasIngredientsEvaluated = Boolean(
     firstMedIngredients &&
@@ -179,87 +210,201 @@ export default function InteractionDetailsModal({
     !hasIngredientsEvaluated ||
     pairResult.lookupStatus === "unmapped_ingredient";
 
+  const isLegacyEstablished = (val?: string | null) =>
+    Boolean(val && !isFallbackAnswerText(val));
+
+  const isInteractionEstablished = structuredAnswers?.isInteraction
+    ? isStructuredAnswerEstablished(structuredAnswers.isInteraction)
+    : Boolean(ddinter);
+
+  const hasSeverityEstablished = structuredAnswers?.severity
+    ? isStructuredAnswerEstablished(structuredAnswers.severity)
+    : Boolean(ddinter?.level && ddinter.level !== "Unknown");
+
+  const hasMonitoringEstablished = isStructuredAnswerEstablished(structuredAnswers?.monitoring);
+  const hasWhatToDoEstablished = structuredAnswers?.whatToDo
+    ? isStructuredAnswerEstablished(structuredAnswers.whatToDo)
+    : isLegacyEstablished(clinicalExplanation?.recommendedAction);
+
+  const fallbackCtx: FallbackContext = {
+    firstName: displayFirstName,
+    secondName: displaySecondName,
+    hasInteraction: isInteractionEstablished,
+    hasSeverity: hasSeverityEstablished,
+    hasManagement: hasMonitoringEstablished || hasWhatToDoEstablished,
+  };
+
+  const q1Answer =
+    structuredAnswers?.isInteraction && isStructuredAnswerEstablished(structuredAnswers.isInteraction)
+      ? structuredAnswers.isInteraction.answer!
+      : isUnmapped
+        ? "Active ingredients could not be resolved for one or both medications from indexed RxNorm data. Interaction screening cannot be completed without mapped active ingredients. This does not establish that no interaction exists."
+        : isInteractionEstablished
+          ? `Yes, there is an interaction between ${displayFirstName} and ${displaySecondName}.`
+          : buildFallbackAnswer("isInteraction", fallbackCtx);
+
+  const severityAnswer =
+    structuredAnswers?.severity && isStructuredAnswerEstablished(structuredAnswers.severity)
+      ? structuredAnswers.severity.answer!
+      : ddinter?.level && ddinter.level !== "Unknown"
+        ? `The interaction is classified as ${ddinter.level} by DDInter.`
+        : ddinter?.level === "Unknown" && twosides
+          ? "DDInter lists the severity as Unknown, and TWOSIDES does not provide a clinical severity classification. This does not mean the interaction is mild or safe."
+          : twosides
+            ? "A TWOSIDES pharmacovigilance signal is present, but TWOSIDES does not provide a clinical severity classification. This does not mean the interaction is mild or safe."
+            : buildFallbackAnswer("severity", fallbackCtx);
+
+  const mainEffectEstablished = structuredAnswers?.mainEffect
+    ? isStructuredAnswerEstablished(structuredAnswers.mainEffect)
+    : isLegacyEstablished(clinicalExplanation?.whatMayHappen);
+  const mainEffectAnswer =
+    structuredAnswers?.mainEffect && isStructuredAnswerEstablished(structuredAnswers.mainEffect)
+      ? structuredAnswers.mainEffect.answer!
+      : !structuredAnswers?.mainEffect && isLegacyEstablished(clinicalExplanation?.whatMayHappen)
+        ? clinicalExplanation!.whatMayHappen
+        : buildFallbackAnswer("mainEffect", fallbackCtx);
+
+  const whyEstablished = structuredAnswers?.whyItHappens
+    ? isStructuredAnswerEstablished(structuredAnswers.whyItHappens)
+    : isLegacyEstablished(clinicalExplanation?.whyItMatters);
+  const whyAnswer =
+    structuredAnswers?.whyItHappens && isStructuredAnswerEstablished(structuredAnswers.whyItHappens)
+      ? structuredAnswers.whyItHappens.answer!
+      : !structuredAnswers?.whyItHappens && isLegacyEstablished(clinicalExplanation?.whyItMatters)
+        ? clinicalExplanation!.whyItMatters
+        : buildFallbackAnswer("whyItHappens", fallbackCtx);
+
+  const rawLegacySymptoms = clinicalExplanation?.whatToWatchFor?.length
+    ? clinicalExplanation.whatToWatchFor.join(" ")
+    : undefined;
+  let symptomEstablished = structuredAnswers?.symptomsAndEffects
+    ? isStructuredAnswerEstablished(structuredAnswers.symptomsAndEffects)
+    : isLegacyEstablished(rawLegacySymptoms);
+  let symptomAnswer =
+    structuredAnswers?.symptomsAndEffects && isStructuredAnswerEstablished(structuredAnswers.symptomsAndEffects)
+      ? structuredAnswers.symptomsAndEffects.answer!
+      : !structuredAnswers?.symptomsAndEffects && isLegacyEstablished(rawLegacySymptoms)
+        ? rawLegacySymptoms!
+        : buildFallbackAnswer("symptomsAndEffects", fallbackCtx);
+
+  // Safeguard: Do not display the generic main clinical effect statement as a symptom answer
+  if (
+    symptomEstablished &&
+    mainEffectEstablished &&
+    (symptomAnswer.trim().toLowerCase() === mainEffectAnswer.trim().toLowerCase() ||
+      isDuplicateOfMainEffect(symptomAnswer, mainEffectAnswer))
+  ) {
+    symptomEstablished = false;
+    symptomAnswer = buildFallbackAnswer("symptomsAndEffects", fallbackCtx);
+  }
+
+  const interactionTypeEstablished = isStructuredAnswerEstablished(structuredAnswers?.interactionType);
+  const monitoringEstablished = isStructuredAnswerEstablished(structuredAnswers?.monitoring);
+  const actionAnswer =
+    structuredAnswers?.whatToDo && isStructuredAnswerEstablished(structuredAnswers.whatToDo)
+      ? structuredAnswers.whatToDo.answer!
+      : !structuredAnswers?.whatToDo && isLegacyEstablished(clinicalExplanation?.recommendedAction)
+        ? clinicalExplanation!.recommendedAction
+        : buildFallbackAnswer("whatToDo", fallbackCtx);
+  const patientFactorsEstablished = isStructuredAnswerEstablished(structuredAnswers?.patientFactors);
+
   // Canonical nine questions (Q1–Q9) with exact mandated numbering and wording
   const answers: Answer[] = [
     {
       id: "explanation-q1",
       question: "1. Is there an interaction?",
-      answer:
-        structuredAnswers?.isInteraction?.answer ??
-        (isUnmapped
-          ? "Active ingredients could not be resolved for one or both medications from indexed RxNorm data. Interaction screening cannot be completed without mapped active ingredients. This does not establish that no interaction exists."
-          : isInteractionEstablished
-            ? `Yes, there is an interaction between ${firstMedication.name} and ${secondMedication.name}.`
-            : "No supported interaction evidence was found in the currently indexed AEGIS sources. This does not prove that no interaction exists."),
+      answer: q1Answer,
       tone: isInteractionEstablished ? "warning" : "default",
+      scope: isInteractionEstablished ? (structuredAnswers?.isInteraction?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: isInteractionEstablished ? structuredAnswers?.isInteraction?.matchedClassName : undefined,
+      isFallback: !isInteractionEstablished,
     },
 
     {
       id: "explanation-q2",
       question: "2. What is the severity?",
       answer: severityAnswer,
-      tone:
-        ddinter?.level?.toLowerCase() === "major"
+      tone: !hasSeverityEstablished
+        ? "default"
+        : ddinter?.level?.toLowerCase() === "major"
           ? "critical"
           : ddinter?.level?.toLowerCase() === "moderate"
             ? "warning"
             : "default",
+      scope: hasSeverityEstablished ? (structuredAnswers?.severity?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: hasSeverityEstablished ? structuredAnswers?.severity?.matchedClassName : undefined,
+      isFallback: !hasSeverityEstablished,
     },
 
     {
       id: "explanation-q3",
       question: "3. What is the main clinical effect?",
       answer: mainEffectAnswer,
+      scope: mainEffectEstablished ? (structuredAnswers?.mainEffect?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: mainEffectEstablished ? structuredAnswers?.mainEffect?.matchedClassName : undefined,
+      isFallback: !mainEffectEstablished,
     },
 
     {
       id: "explanation-q4",
       question: "4. Why does the interaction happen?",
       answer: whyAnswer,
+      scope: whyEstablished ? (structuredAnswers?.whyItHappens?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: whyEstablished ? structuredAnswers?.whyItHappens?.matchedClassName : undefined,
+      isFallback: !whyEstablished,
     },
 
     {
       id: "explanation-q5",
       question: "5. What symptoms, effects, or warning signs can occur?",
       answer: symptomAnswer,
-      tone:
-        symptomAnswer !== NOT_ESTABLISHED
-          ? "warning"
-          : "default",
+      tone: symptomEstablished ? "warning" : "default",
+      scope: symptomEstablished ? (structuredAnswers?.symptomsAndEffects?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: symptomEstablished ? structuredAnswers?.symptomsAndEffects?.matchedClassName : undefined,
+      isFallback: !symptomEstablished,
     },
 
     {
       id: "explanation-q6",
       question: "6. What type of interaction is it?",
-      answer:
-        structuredAnswers?.interactionType?.answer ??
-        NOT_ESTABLISHED,
+      answer: interactionTypeEstablished
+        ? structuredAnswers!.interactionType!.answer!
+        : buildFallbackAnswer("interactionType", fallbackCtx),
+      scope: interactionTypeEstablished ? (structuredAnswers?.interactionType?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: interactionTypeEstablished ? structuredAnswers?.interactionType?.matchedClassName : undefined,
+      isFallback: !interactionTypeEstablished,
     },
 
     {
       id: "explanation-q7",
       question: "7. What should be monitored?",
-      answer:
-        structuredAnswers?.monitoring?.answer ??
-        NOT_ESTABLISHED,
+      answer: monitoringEstablished
+        ? structuredAnswers!.monitoring!.answer!
+        : buildFallbackAnswer("monitoring", fallbackCtx),
+      scope: monitoringEstablished ? (structuredAnswers?.monitoring?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: monitoringEstablished ? structuredAnswers?.monitoring?.matchedClassName : undefined,
+      isFallback: !monitoringEstablished,
     },
 
     {
       id: "explanation-q8",
       question: "8. What should the user do?",
       answer: actionAnswer,
-      tone:
-        actionAnswer !== NOT_ESTABLISHED
-          ? "warning"
-          : "default",
+      tone: hasWhatToDoEstablished ? "warning" : "default",
+      scope: hasWhatToDoEstablished ? (structuredAnswers?.whatToDo?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: hasWhatToDoEstablished ? structuredAnswers?.whatToDo?.matchedClassName : undefined,
+      isFallback: !hasWhatToDoEstablished,
     },
 
     {
       id: "explanation-q9",
       question: "9. Does the patient's situation or risk factors affect the interaction?",
-      answer:
-        structuredAnswers?.patientFactors?.answer ??
-        NOT_ESTABLISHED,
+      answer: patientFactorsEstablished
+        ? structuredAnswers!.patientFactors!.answer!
+        : buildFallbackAnswer("patientFactors", fallbackCtx),
+      scope: patientFactorsEstablished ? (structuredAnswers?.patientFactors?.evidenceScope ?? "exact_pair") : "not_reported",
+      matchedClassName: patientFactorsEstablished ? structuredAnswers?.patientFactors?.matchedClassName : undefined,
+      isFallback: !patientFactorsEstablished,
     },
   ];
 
@@ -270,81 +415,71 @@ export default function InteractionDetailsModal({
     structuredAnswers,
   });
 
+  const jumpToNav = (
+    <nav
+      aria-label="Explanation sections"
+      className="shrink-0 flex flex-wrap items-center gap-1.5 border-b border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-2.5 sm:px-6"
+    >
+      <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+        Jump to:
+      </span>
+      {[
+        { id: "explanation-q1", label: "Q1", title: "Is there an interaction?" },
+        { id: "explanation-q2", label: "Q2", title: "Severity" },
+        { id: "explanation-q3", label: "Q3", title: "Main clinical effect" },
+        { id: "explanation-q4", label: "Q4", title: "Mechanism" },
+        { id: "explanation-q5", label: "Q5", title: "Symptoms & warnings" },
+        { id: "explanation-q6", label: "Q6", title: "Interaction type" },
+        { id: "explanation-q7", label: "Q7", title: "Monitoring" },
+        { id: "explanation-q8", label: "Q8", title: "What to do" },
+        { id: "explanation-q9", label: "Q9", title: "Patient factors" },
+      ].map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          title={item.title}
+          aria-label={`Jump to ${item.label}: ${item.title}`}
+          onClick={() => {
+            document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
+        >
+          {item.label}
+        </button>
+      ))}
+      {twosides && (
+        <button
+          type="button"
+          onClick={() => {
+            document.getElementById("explanation-pv")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          className="shrink-0 rounded-lg border border-sky-200 bg-sky-50/80 px-2.5 py-1 text-xs font-medium text-sky-800 transition hover:bg-sky-100 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300"
+        >
+          PV Signal
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          document.getElementById("explanation-sources")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
+      >
+        Evidence &amp; Sources
+      </button>
+    </nav>
+  );
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Interaction Explanation"
       subtitle="Evidence-grounded answers for this specific medication pair"
+      subheader={jumpToNav}
       maxWidth="3xl"
     >
       <div className="space-y-6">
-        {/* Quick-Jump Section Navigation */}
-        <nav
-          aria-label="Explanation sections"
-          className="sticky -top-4 z-20 -mx-4 -mt-4 mb-2 flex items-center gap-1.5 overflow-x-auto border-b border-[var(--egise-border)] bg-[var(--egise-card)]/95 px-4 py-2.5 backdrop-blur-sm sm:-mx-6 sm:-mt-5 sm:px-6 [scrollbar-width:none]"
-        >
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
-            Jump to:
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById("explanation-q3")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
-          >
-            Clinical Effect (Q3)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById("explanation-q4")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
-          >
-            Mechanism (Q4)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById("explanation-q7")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
-          >
-            Monitoring (Q7)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById("explanation-q8")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
-          >
-            What to Do (Q8)
-          </button>
-          {twosides && (
-            <button
-              type="button"
-              onClick={() => {
-                document.getElementById("explanation-pv")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="shrink-0 rounded-lg border border-sky-200 bg-sky-50/80 px-2.5 py-1 text-xs font-medium text-sky-800 transition hover:bg-sky-100 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300"
-            >
-              PV Signal
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById("explanation-sources")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="shrink-0 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-2.5 py-1 text-xs font-medium text-[var(--egise-text-secondary)] transition hover:border-[var(--egise-primary)] hover:text-[var(--egise-primary)]"
-          >
-            Evidence &amp; Sources
-          </button>
-        </nav>
-
         {/* Medication pair */}
         <section className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -496,7 +631,9 @@ export default function InteractionDetailsModal({
                   ? "Active ingredient mapping unresolved"
                   : hasInteractionEvidence
                     ? "Supporting interaction evidence found"
-                    : "No supported interaction evidence found in indexed sources"}
+                    : isIngredientPairSelected
+                      ? "No supported interaction evidence found for this ingredient pair"
+                      : "No supported interaction evidence found in indexed sources"}
               </p>
 
               {isUnmapped && (
@@ -538,9 +675,8 @@ export default function InteractionDetailsModal({
             </h4>
 
             <p className="mt-1 text-xs leading-5 text-[var(--egise-text-muted)]">
-              Answers are based strictly on indexed medical evidence. Information
-              that is not established in the available evidence is explicitly marked
-              as not established.
+              Answers prioritize exact-pair evidence first, then verified drug-class evidence.
+              Questions without reliable evidence in the checked sources display an informational fallback.
             </p>
           </div>
 
@@ -552,6 +688,9 @@ export default function InteractionDetailsModal({
                 question={item.question}
                 answer={item.answer}
                 tone={item.tone}
+                scope={item.scope}
+                matchedClassName={item.matchedClassName}
+                isFallback={item.isFallback}
               />
             ))}
           </div>
@@ -606,7 +745,7 @@ export default function InteractionDetailsModal({
         {/* Pharmacovigilance Evidence (TWOSIDES) - Separate Evidence Section */}
         <section
           id="explanation-pv"
-          className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 scroll-mt-16"
+          className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 scroll-mt-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -727,7 +866,7 @@ export default function InteractionDetailsModal({
         {/* Consolidated Evidence & Sources Section */}
         <section
           id="explanation-sources"
-          className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 scroll-mt-16"
+          className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 scroll-mt-4"
         >
           <div className="mb-3">
             <h4 className="text-sm font-semibold text-[var(--egise-text)]">

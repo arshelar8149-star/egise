@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   consolidateSources,
   normalizeSourceKey,
@@ -27,7 +28,8 @@ console.log("=================================================================")
 console.log("AEGIS PHASE 4.4.7: EVIDENCE & SOURCES CONSOLIDATION TESTS");
 console.log("=================================================================\n");
 
-const modalPath = path.resolve("frontend/src/components/results/InteractionDetailsModal.tsx");
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const modalPath = path.join(REPO_ROOT, "frontend/src/components/results/InteractionDetailsModal.tsx");
 const modalSrc = fs.readFileSync(modalPath, "utf-8");
 
 // -----------------------------------------------------------------------------
@@ -318,6 +320,43 @@ console.log("\n[Check 7] Verifying question associations are accurate and not in
   console.log("  ✓ Global clinicalSource does not falsely associate questions without structured evidence");
   console.log("  ✓ TWOSIDES does not invent Q1–Q9 associations");
   console.log("  ✓ Not established answers do not associate questions");
+
+  // Scenario D: Informational fallback answers MUST NEVER be counted as evidence or link sources
+  const fallbackOnly = consolidateSources({
+    structuredAnswers: {
+      whyItHappens: {
+        answer: "Mechanism not described in the checked sources. This does not rule out the interaction. Review the available severity and management information.",
+        evidenceScope: "not_reported",
+        isFallback: true,
+        evidence: [
+          {
+            sourceName: "DailyMed",
+            sourceUrl: "https://example.test/should-ignore",
+            sourceSection: "7 Drug Interactions",
+          },
+        ],
+      },
+      interactionType: {
+        answer: "Interaction type not specified in the checked sources. It is unclear whether the interaction affects drug levels (pharmacokinetic), drug effects (pharmacodynamic), or both.",
+        evidenceScope: "not_reported",
+        isFallback: true,
+        evidence: [],
+      },
+      patientFactors: {
+        answer: "No pair-specific patient factors were identified in the checked sources. This does not mean all patients have the same risk. Age, kidney and liver function, existing medical conditions, and other medicines may affect individual risk.",
+        evidenceScope: "not_reported",
+        isFallback: true,
+        evidence: [],
+      },
+    },
+  });
+
+  assert.equal(
+    fallbackOnly.length,
+    0,
+    "Informational fallback answers must NEVER generate source associations",
+  );
+  console.log("  ✓ Informational fallback answers do not associate questions");
 }
 
 console.log("\n=================================================================");

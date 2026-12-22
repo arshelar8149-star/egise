@@ -1,5 +1,50 @@
 import { getStoredToken } from "../lib/authStorage";
 import { getApiBaseUrl, getMedicationSelectionKey } from "../lib/utils";
+
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let unauthorizedFiredForToken: string | null = null;
+
+/**
+ * Registers the callback invoked when an authenticated API call receives HTTP 401
+ * for the currently stored bearer token.
+ */
+export function setUnauthorizedHandler(
+  handler: UnauthorizedHandler | null,
+): void {
+  unauthorizedHandler = handler;
+  if (!handler) {
+    unauthorizedFiredForToken = null;
+  }
+}
+
+/**
+ * Resets single-shot 401 notification tracking (e.g., on login, register, or logout).
+ */
+export function resetUnauthorizedNotification(): void {
+  unauthorizedFiredForToken = null;
+}
+
+/**
+ * Notifies the auth layer once per active token when a protected request fails with 401.
+ * Never triggers for unauthenticated requests, stale tokens from an earlier session,
+ * or non-401 failures (5xx, network errors, validation errors).
+ */
+export function notifyUnauthorizedResponse(tokenUsed?: string | null): void {
+  if (!tokenUsed) {
+    return;
+  }
+  const currentStored = getStoredToken();
+  if (!currentStored || tokenUsed !== currentStored) {
+    return;
+  }
+  if (unauthorizedFiredForToken === tokenUsed) {
+    return;
+  }
+  unauthorizedFiredForToken = tokenUsed;
+  unauthorizedHandler?.();
+}
 import type {
   AnalysisResponse,
   AuthResponse,
@@ -63,8 +108,25 @@ export type DrugEvidenceSection = {
   sourceName?: string;
   sourceUrl?: string;
   isBoxedWarning?: boolean;
-  category?: "boxed" | "precaution" | "monitoring" | "adverse-reaction";
+  category?: "boxed" | "precaution" | "monitoring" | "adverse-reaction" | "contraindication";
   sources?: EvidenceSourceReference[];
+  evidenceScope?: "formulation_specific" | "ingredient_general";
+  labelRoute?: string;
+  labelDosageForm?: string;
+  formulationMatchReason?: string;
+  isCombinationLabel?: boolean;
+  retrievalMode?: "cached" | "live";
+};
+
+export type DailyMedMatchSummary = {
+  matchedLabelCount: number;
+  formulationSpecificLabelCount: number;
+  generalIngredientLabelCount: number;
+  excludedIncompatibleLabelCount: number;
+  retrievalSources: Array<"cached" | "live">;
+  selectedDrugRoute?: string;
+  selectedDrugDosageForm?: string;
+  excludedReasons?: string[];
 };
 
 export type DrugInformation = {
@@ -77,6 +139,8 @@ export type DrugInformation = {
   classificationAttribution?: string;
   sideEffects?: (string | DrugEvidenceSection)[];
   precautions?: (string | DrugEvidenceSection)[];
+  contraindications?: (string | DrugEvidenceSection)[];
+  dailyMedMatchSummary?: DailyMedMatchSummary;
   activeIngredients?: Array<{
     rxNormCui: string;
     ingredientName: string;
@@ -159,6 +223,7 @@ export async function getDrugInformation(
     namespace?: IdentifierNamespace;
     source?: IdentifierSource;
     name?: string;
+    signal?: AbortSignal;
   },
 ): Promise<DrugInformation> {
   const trimmed = rxNormCui.trim();
@@ -183,6 +248,7 @@ export async function getDrugInformation(
 
   try {
     const response = await fetch(url, {
+      signal: options?.signal,
       headers: {
         Accept: "application/json",
       },
@@ -470,6 +536,9 @@ export async function getMeApi(token: string): Promise<MeResponse> {
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(token);
+      }
       let errorMessage = "Failed to authenticate session.";
       try {
         const errorJson = await response.json();
@@ -526,6 +595,9 @@ export async function updateProfileApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to update profile.";
       try {
         const errorJson = await response.json();
@@ -584,6 +656,9 @@ export async function saveHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Failed to save interaction history.";
       try {
         const errorJson = await response.json();
@@ -618,6 +693,7 @@ export async function getHistoryApi(
   page = 1,
   limit = 10,
   token?: string,
+  signal?: AbortSignal,
 ): Promise<PaginatedHistoryResponse> {
   const authToken = token || getStoredToken();
 
@@ -634,6 +710,7 @@ export async function getHistoryApi(
   try {
     const response = await fetch(url, {
       method: "GET",
+      signal,
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${authToken}`,
@@ -641,6 +718,9 @@ export async function getHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to retrieve interaction history.";
       try {
         const errorJson = await response.json();
@@ -701,6 +781,9 @@ export async function getHistoryRecordApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to retrieve interaction history record.";
       try {
         const errorJson = await response.json();
@@ -761,6 +844,9 @@ export async function deleteHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to delete interaction history record.";
       try {
         const errorJson = await response.json();

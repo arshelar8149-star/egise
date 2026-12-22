@@ -8,7 +8,6 @@ import {
 } from "../services/evidenceCategoryEngine.js";
 import {
   buildInteractionExplanation,
-  NOT_ESTABLISHED,
 } from "../services/interactionExplanationService.js";
 import { ALL_ANSWER_KEYS } from "../services/evidenceCategoryTypes.js";
 import type { DailyMedRecord } from "../services/evidenceCategoryTypes.js";
@@ -67,7 +66,8 @@ function testCacheHitMissAndShallowClone(): void {
   assert.equal("warningSymptoms" in exp1.answers, false);
 
   // General own-drug precaution without naming amiodarone must NOT leak into Q5
-  assert.equal(exp1.answers.symptomsAndEffects.answer, NOT_ESTABLISHED);
+  assert.equal(exp1.answers.symptomsAndEffects.isFallback, true);
+  assert.equal(exp1.answers.symptomsAndEffects.evidence.length, 0);
   assert.ok(exp1.answers.mainEffect.answer.includes("myopathy"));
   console.log("PASS [1/6] Cache hit/miss, shallow-clone reuse & strict Q1-Q9/Q5 pair filtering");
 }
@@ -196,7 +196,8 @@ function testNoEvidenceFallbackAndClear(): void {
   clearDailyMedSegmentationCache();
   const exp = buildInteractionExplanation("111", "222", undefined, [], new Map([["111", "drugA"], ["222", "drugB"]]));
   for (const key of ALL_ANSWER_KEYS) {
-    assert.equal(exp.answers[key].answer, NOT_ESTABLISHED);
+    assert.equal(exp.answers[key].isFallback, true);
+    assert.equal(exp.answers[key].evidenceScope, "not_reported");
     assert.equal(exp.answers[key].evidence.length, 0);
   }
   assert.equal(exp.evidenceSources.length, 0);

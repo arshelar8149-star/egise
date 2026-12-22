@@ -84,6 +84,8 @@ export type ImportDrugClassificationsOptions = {
   staging?: boolean;
   production?: boolean;
   collectionName?: string;
+  readProductionCatalog?: boolean;
+  useExistingCache?: boolean;
   apply?: boolean;
   dryRun?: boolean;
   limit?: number;
@@ -110,6 +112,7 @@ export type MappedIngredientResult = {
   excludedByLicenseCounts: Record<string, number>;
   excludedByClassTypeCounts: Record<string, number>;
   excludedByRelaCounts: Record<string, number>;
+  excludedByComboProductCount: number;
   duplicateRowsDropped: number;
   rawRowCount: number;
 };
@@ -118,11 +121,13 @@ export type ImportDrugClassificationsReport = {
   targetMode: "staging";
   targetCollection: typeof DRUG_CLASSIFICATION_STAGING_COLLECTION;
   readCollections: {
-    drugs: "drugs_staging";
-    ingredients: "rxnormingredients_staging";
-    bridge: "rxnormdrugingredients_staging";
+    drugs: "drugs" | "drugs_staging";
+    ingredients: "rxnormingredients" | "rxnormingredients_staging";
+    bridge: "rxnormdrugingredients" | "rxnormdrugingredients_staging";
   };
   stagingRequested: boolean;
+  readProductionCatalog: boolean;
+  useExistingCache: boolean;
   applyConfirmed: boolean;
   dryRunOnly: boolean;
   writesExecuted: boolean;
@@ -166,6 +171,7 @@ export type ImportDrugClassificationsReport = {
   excludedByLicenseCounts: Record<string, number>;
   excludedByClassTypeCounts: Record<string, number>;
   excludedByRelaCounts: Record<string, number>;
+  excludedByComboProductCount: number;
   projectedDrugCoverageInSampleScope: {
     evaluatedDrugsCount: number;
     coveredAnyCount: number;
@@ -195,6 +201,8 @@ type CliConfig = {
   staging: boolean;
   production: boolean;
   collectionName?: string;
+  readProductionCatalog: boolean;
+  useExistingCache: boolean;
   apply: boolean;
   dryRun: boolean;
   limit?: number;
@@ -259,6 +267,8 @@ export function parseImportDrugClassificationsArgs(argv: string[]): CliConfig {
   const config: CliConfig = {
     staging: false,
     production: false,
+    readProductionCatalog: false,
+    useExistingCache: false,
     apply: false,
     dryRun: false,
   };
@@ -269,6 +279,10 @@ export function parseImportDrugClassificationsArgs(argv: string[]): CliConfig {
       config.staging = true;
     } else if (arg === "--production") {
       config.production = true;
+    } else if (arg === "--read-production-catalog") {
+      config.readProductionCatalog = true;
+    } else if (arg === "--use-existing-cache") {
+      config.useExistingCache = true;
     } else if (arg === "--apply") {
       config.apply = true;
     } else if (arg === "--dry-run") {
@@ -545,6 +559,31 @@ export class RateLimitedCachedRxClassClient {
   }
 }
 
+const MULTI_INGREDIENT_MIN_CONCEPT_NAME_RE = /\s\/\s/;
+const MULTI_PRODUCT_PACK_TTYS = new Set(["BPCK", "GPCK"]);
+
+/**
+ * Detects multi-ingredient combination products or multi-drug packs from an
+ * RxClass `minConcept` entry so their partner-drug classes are not mistakenly
+ * attributed to a single active ingredient.
+ */
+export function isCombinationProductMinConcept(
+  minConcept: Record<string, unknown> | undefined,
+): boolean {
+  if (!minConcept || typeof minConcept !== "object") {
+    return false;
+  }
+  const tty = asCleanString(minConcept.tty).toUpperCase();
+  if (tty && MULTI_PRODUCT_PACK_TTYS.has(tty)) {
+    return true;
+  }
+  const name = asCleanString(minConcept.name);
+  if (name && MULTI_INGREDIENT_MIN_CONCEPT_NAME_RE.test(name)) {
+    return true;
+  }
+  return false;
+}
+
 export function mapRxClassPayloadForIngredient(params: {
   ingredientRxNormCui: string;
   ingredientName: string;
@@ -565,6 +604,7 @@ export function mapRxClassPayloadForIngredient(params: {
   const excludedByLicenseCounts: Record<string, number> = {};
   const excludedByClassTypeCounts: Record<string, number> = {};
   const excludedByRelaCounts: Record<string, number> = {};
+  let excludedByComboProductCount = 0;
   const seenKeys = new Set<string>();
   const records: NormalizedClassificationRecord[] = [];
   let duplicateRowsDropped = 0;
@@ -617,6 +657,15 @@ export function mapRxClassPayloadForIngredient(params: {
       continue;
     }
 
+    // 3b. Exclude classes inherited strictly from multi-ingredient combination products
+    //     or multi-drug packs (e.g., ibuprofen/oxycodone -> OPIOID ANALGESICS,
+    //     amlodipine/atorvastatin -> CALCIUM CHANNEL BLOCKERS).
+    const minConcept = row?.minConcept as Record<string, unknown> | undefined;
+    if (isCombinationProductMinConcept(minConcept)) {
+      excludedByComboProductCount++;
+      continue;
+    }
+
     // 4. Deduplicate on the exact 5-field unique index key
     const dedupeKey = buildDedupeKey(
       ingredientRxNormCui,
@@ -657,6 +706,7 @@ export function mapRxClassPayloadForIngredient(params: {
     excludedByLicenseCounts,
     excludedByClassTypeCounts,
     excludedByRelaCounts,
+    excludedByComboProductCount,
     duplicateRowsDropped,
     rawRowCount: rows.length,
   };
@@ -699,29 +749,46 @@ export async function runImportDrugClassifications(
   }
 
   try {
-    const drugsStagingCol = db.collection("drugs_staging");
-    const ingredientsStagingCol = db.collection("rxnormingredients_staging");
-    const bridgeStagingCol = db.collection("rxnormdrugingredients_staging");
+    const readProductionCatalog = Boolean(options.readProductionCatalog);
+    const useExistingCache = Boolean(options.useExistingCache);
+    const readCollections: ImportDrugClassificationsReport["readCollections"] =
+      readProductionCatalog
+        ? {
+            drugs: "drugs",
+            ingredients: "rxnormingredients",
+            bridge: "rxnormdrugingredients",
+          }
+        : {
+            drugs: "drugs_staging",
+            ingredients: "rxnormingredients_staging",
+            bridge: "rxnormdrugingredients_staging",
+          };
+
+    const drugsSourceCol = db.collection(readCollections.drugs);
+    const ingredientsSourceCol = db.collection(readCollections.ingredients);
+    const bridgeSourceCol = db.collection(readCollections.bridge);
 
     const stagingDrugs = await readAllDocs(
-      drugsStagingCol,
+      drugsSourceCol,
       {},
       { _id: 0, rxNormCui: 1, rxAui: 1, displayName: 1 },
     );
     if (stagingDrugs.length === 0) {
-      throw new Error("drugs_staging is empty; cannot verify canonical Stage 3 RxCUIs.");
+      throw new Error(
+        `${readCollections.drugs} is empty; cannot verify canonical Stage 3 RxCUIs.`,
+      );
     }
     const sampleWithAui = stagingDrugs.filter((d) =>
       Boolean(asCleanString(d.rxAui)),
     ).length;
     if (sampleWithAui === 0) {
       throw new Error(
-        "Detected non-Stage-3 drugs_staging (missing rxAui fields). Refusing RxClass lookup because Stage 0 rxNormCui holds RxAUIs.",
+        `Detected non-Stage-3 ${readCollections.drugs} (missing rxAui fields). Refusing RxClass lookup because Stage 0 rxNormCui holds RxAUIs.`,
       );
     }
 
     const stagingIngredients = await readAllDocs(
-      ingredientsStagingCol,
+      ingredientsSourceCol,
       {},
       { _id: 0, rxNormCui: 1, ingredientName: 1, isActive: 1 },
     );
@@ -734,7 +801,7 @@ export async function runImportDrugClassifications(
     }
 
     const activeBridgeRows = await readAllDocs(
-      bridgeStagingCol,
+      bridgeSourceCol,
       { isActive: true },
       { _id: 0, drugRxNormCui: 1, ingredientRxNormCui: 1, ingredientName: 1 },
     );
@@ -788,7 +855,7 @@ export async function runImportDrugClassifications(
 
     const client = new RateLimitedCachedRxClassClient({
       cacheDir: options.cacheDir,
-      cacheTtlMs: options.cacheTtlMs,
+      cacheTtlMs: useExistingCache ? Number.POSITIVE_INFINITY : options.cacheTtlMs,
       minIntervalMs: options.minIntervalMs,
       maxRetries: options.maxRetries,
       baseBackoffMs: options.baseBackoffMs,
@@ -828,6 +895,7 @@ export async function runImportDrugClassifications(
     let ingredientsWithDailyMed = 0;
     let rawRowsSeen = 0;
     let duplicateRowsDropped = 0;
+    let excludedByComboProductCount = 0;
 
     for (const ing of targetIngredients) {
       let payload: Record<string, unknown>;
@@ -852,6 +920,7 @@ export async function runImportDrugClassifications(
 
       rawRowsSeen += mapped.rawRowCount;
       duplicateRowsDropped += mapped.duplicateRowsDropped;
+      excludedByComboProductCount += mapped.excludedByComboProductCount;
       addCounts(excludedByLicenseCounts, mapped.excludedByLicenseCounts);
       addCounts(excludedByClassTypeCounts, mapped.excludedByClassTypeCounts);
       addCounts(excludedByRelaCounts, mapped.excludedByRelaCounts);
@@ -1021,13 +1090,19 @@ export async function runImportDrugClassifications(
             },
           };
         });
-        const result = (await targetCol.bulkWrite(ops, { ordered: false })) as {
-          upsertedCount?: number;
-          modifiedCount?: number;
-        };
+        const BULK_BATCH_SIZE = 1000;
+        for (let offset = 0; offset < ops.length; offset += BULK_BATCH_SIZE) {
+          const batch = ops.slice(offset, offset + BULK_BATCH_SIZE);
+          const result = (await targetCol.bulkWrite(batch, {
+            ordered: false,
+          })) as {
+            upsertedCount?: number;
+            modifiedCount?: number;
+          };
+          upsertedCount += result?.upsertedCount ?? 0;
+          modifiedCount += result?.modifiedCount ?? 0;
+        }
         writesExecuted = true;
-        upsertedCount = result?.upsertedCount ?? 0;
-        modifiedCount = result?.modifiedCount ?? 0;
         actualWritesExecutedCount = upsertedCount + modifiedCount;
       } else {
         writesExecuted = false;
@@ -1042,12 +1117,10 @@ export async function runImportDrugClassifications(
     return {
       targetMode: "staging",
       targetCollection: safety.targetCollection,
-      readCollections: {
-        drugs: "drugs_staging",
-        ingredients: "rxnormingredients_staging",
-        bridge: "rxnormdrugingredients_staging",
-      },
+      readCollections,
       stagingRequested: safety.stagingRequested,
+      readProductionCatalog,
+      useExistingCache,
       applyConfirmed: safety.applyConfirmed,
       dryRunOnly: safety.dryRunOnly,
       writesExecuted,
@@ -1092,6 +1165,7 @@ export async function runImportDrugClassifications(
       excludedByLicenseCounts,
       excludedByClassTypeCounts,
       excludedByRelaCounts,
+      excludedByComboProductCount,
       projectedDrugCoverageInSampleScope: {
         evaluatedDrugsCount,
         coveredAnyCount,
@@ -1128,6 +1202,8 @@ async function main(): Promise<void> {
     staging: cli.staging,
     production: cli.production,
     collectionName: cli.collectionName,
+    readProductionCatalog: cli.readProductionCatalog,
+    useExistingCache: cli.useExistingCache,
     apply: cli.apply,
     dryRun: cli.dryRun,
     limit: cli.limit,

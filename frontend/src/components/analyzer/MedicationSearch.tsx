@@ -69,11 +69,18 @@ export default function MedicationSearch({
     const timer = setTimeout(async () => {
       try {
         const data = await searchDrugs(trimmed, abortController.signal);
+        if (abortController.signal.aborted) {
+          return;
+        }
 
         setResults(data);
         setIsOpen(true);
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === "AbortError") {
+        if (
+          abortController.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
           return;
         }
 
@@ -83,7 +90,9 @@ export default function MedicationSearch({
         setResults([]);
         setIsOpen(true);
       } finally {
-        setIsSearching(false);
+        if (!abortController.signal.aborted) {
+          setIsSearching(false);
+        }
       }
     }, 300);
 
@@ -121,6 +130,10 @@ export default function MedicationSearch({
     const cleanGenericProductName = getCleanGenericProductName(item.displayName);
     const parsed = parseRxNormConcept(cleanGenericProductName);
     const brandState = getBrandDisplayState(item);
+    const resolvedStrength =
+      parsed.ingredients && parsed.ingredients.length > 1 && parsed.strength
+        ? parsed.strength
+        : item.strength || parsed.strength;
 
     onSelectMedication({
       name: cleanGenericProductName,
@@ -145,7 +158,7 @@ export default function MedicationSearch({
       dosageForm: item.dosageForm || parsed.dosageForm,
       dosageFormCategory: item.dosageFormCategory || parsed.dosageFormCategory,
       route: item.route || parsed.route,
-      strength: item.strength || parsed.strength,
+      strength: resolvedStrength,
     });
 
     setQuery("");
@@ -331,23 +344,22 @@ export default function MedicationSearch({
         </div>
       )}
 
-      {/* Listbox Dropdown when matches exist */}
+      {/* Listbox Dropdown when matches exist — header kept outside role="listbox" so options are direct owned children */}
       {isListboxVisible && (
-        <div
-          ref={listboxRef}
-          id="medication-search-listbox"
-          role="listbox"
-          aria-label="Medication search results"
-          className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xl"
-        >
-          <div className="space-y-1 p-2">
-            <div
-              className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]"
-              aria-hidden="true"
-            >
-              Medication Matches ({results.length})
-            </div>
-
+        <div className="absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xl">
+          <div className="border-b border-[var(--egise-border)] px-5 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--egise-text-muted)]">
+            Medication Matches ({results.length})
+          </div>
+          <div className="sr-only" role="status" aria-live="polite">
+            {results.length} matching {results.length === 1 ? "medication" : "medications"} available. Use up and down arrow keys to navigate and Enter to select.
+          </div>
+          <div
+            ref={listboxRef}
+            id="medication-search-listbox"
+            role="listbox"
+            aria-label="Medication search results"
+            className="max-h-80 space-y-1 overflow-y-auto p-2"
+          >
             {results.map((drug, index) => {
               const selectionKey = getMedicationSelectionKey(drug);
               const isSelected = selectedKeys.has(selectionKey);
@@ -360,6 +372,11 @@ export default function MedicationSearch({
                 drug.brandNames.length > 0
                   ? drug.brandNames.slice(0, 3)
                   : [];
+              const optionLabel = brandState.isIdentified
+                ? `${brandState.label}, ${genericProductName}`
+                : extraBrands.length > 0
+                  ? `Generic, ${genericProductName}, associated brands ${extraBrands.join(", ")}`
+                  : genericProductName;
 
               return (
                 <div
@@ -368,6 +385,7 @@ export default function MedicationSearch({
                   role="option"
                   aria-selected={isHighlighted}
                   aria-disabled={isSelected}
+                  aria-label={optionLabel}
                   data-index={index}
                   onClick={() => handleSelect(drug)}
                   onMouseEnter={() => setHighlightedIndex(index)}
@@ -393,6 +411,10 @@ export default function MedicationSearch({
                         {brandState.isIdentified ? (
                           <span className="inline-flex items-center rounded-md border border-[var(--egise-primary)]/25 bg-[var(--egise-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--egise-primary)]">
                             Brand: {brandState.label}
+                          </span>
+                        ) : extraBrands.length > 0 ? (
+                          <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-secondary)]">
+                            Generic (SCD)
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-background)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">

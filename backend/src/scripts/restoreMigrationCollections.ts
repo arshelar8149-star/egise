@@ -5,8 +5,6 @@ import path from "node:path";
 import zlib from "node:zlib";
 import mongoose from "mongoose";
 import {
-  ALL_BACKUP_COLLECTIONS,
-  MIGRATION_COLLECTIONS,
   REPRESENTATIVE_VECTORS,
   extractSupportedIndexOptions,
   verifyIndexDefinitionsDeep,

@@ -149,10 +149,18 @@ export type ClinicalSource = {
   retrievedAt: string;
 };
 
+export type EvidenceScope = "exact_pair" | "drug_class" | "not_reported";
+
 export type ClinicalInteractionAnswer = {
   answer?: string;
   evidenceSource?: string;
-  evidence?: Array<Omit<ClinicalSource, "retrievedAt">>;
+  evidence?: Array<Omit<ClinicalSource, "retrievedAt"> & {
+    evidenceScope?: EvidenceScope;
+    matchedClassName?: string;
+  }>;
+  evidenceScope?: EvidenceScope;
+  matchedClassName?: string;
+  isFallback?: boolean;
 };
 
 export type ClinicalInteractionExplanation = {

@@ -5,7 +5,6 @@ import {
   evaluateMedicationPair,
   type DDInterRecord,
 } from "../routes/interactionRoutes.js";
-import { NOT_ESTABLISHED } from "../services/interactionExplanationService.js";
 
 console.log("\n==================================================================");
 console.log("AEGIS PHASE 3B.1: COMBINATION PRODUCT & PAIR SORTING REGRESSION TESTS");
@@ -105,9 +104,9 @@ const pairB = comboResult.ingredientPairResults.find(
 assert.ok(pairB, "Pair B (Atorvastatin + Simvastatin) must exist in ingredientPairResults");
 assert.equal(pairB.ddinterInteraction, undefined, "Pair B must NOT inherit Pair A's DDInter match!");
 
-const expB = pairB.clinicalExplanation as { answers: { severity: { answer: string }; isInteraction: { answer: string } } };
-assert.equal(expB.answers.severity.answer, NOT_ESTABLISHED, "Pair B must NOT inherit Pair A's severity!");
-assert.equal(expB.answers.isInteraction.answer, NOT_ESTABLISHED, "Pair B must remain NOT_ESTABLISHED for interaction");
+const expB = pairB.clinicalExplanation as { answers: { severity: { answer: string; isFallback?: boolean }; isInteraction: { answer: string; isFallback?: boolean } } };
+assert.equal(expB.answers.severity.isFallback, true, "Pair B must NOT inherit Pair A's severity!");
+assert.equal(expB.answers.isInteraction.isFallback, true, "Pair B must remain fallback for interaction");
 
 console.log("  ✓ Test 2 Passed: Pair B strictly isolated from Pair A DDInter match (no state contamination).");
 

@@ -18,7 +18,6 @@ import {
   runMigrationBackup,
   verifyGzipArchiveIntegrity,
   type BackupCollectionName,
-  type BackupOptions,
   type BackupRecoveryManifest,
 } from "./backupMigrationCollections.js";
 import {

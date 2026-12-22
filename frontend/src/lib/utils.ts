@@ -8,7 +8,7 @@ import type {
 } from "../types";
 
 export function getApiBaseUrl(): string {
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  const envUrl = import.meta.env?.VITE_API_BASE_URL;
 
   if (typeof envUrl === "string" && envUrl.trim().length > 0) {
     return envUrl.trim().replace(/\/+$/, "");
@@ -17,7 +17,7 @@ export function getApiBaseUrl(): string {
   const hostname = window.location.hostname;
 
   if (hostname === "localhost" || hostname === "127.0.0.1") {
-    return "http://localhost:3000";
+    return "http://localhost:4010";
   }
 
   return "https://egise.onrender.com";

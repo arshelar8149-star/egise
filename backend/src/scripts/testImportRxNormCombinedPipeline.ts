@@ -22,7 +22,7 @@ import {
   planRxNormDrugIngredientOperations,
   type ImportBridgeDbLike,
 } from "./importRxNormIngredients.js";
-import { STAGING_INDEX_SPECS, type StagingCollectionName, type StagingIndexSpec } from "./stageRxNormMigration.js";
+import { STAGING_INDEX_SPECS, type StagingIndexSpec } from "./stageRxNormMigration.js";
 import {
   verifyStagingMigration,
   type IndexDescriptor,

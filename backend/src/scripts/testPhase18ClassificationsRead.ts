@@ -50,15 +50,15 @@ async function resolveStage3IngredientsReadOnly(
 ): Promise<ResolvedIngredient[]> {
   let scdCui = identifier;
   if (conceptType === "SBD") {
-    const parent = await db.collection("drugs_staging").findOne(
+    const parent = await db.collection("drugs").findOne(
       { "brandProducts.sbdRxNormCui": identifier },
       { projection: { _id: 0, rxNormCui: 1 } },
     );
-    assert.ok(parent?.rxNormCui, `SBD ${identifier} must resolve to a parent SCD in drugs_staging`);
+    assert.ok(parent?.rxNormCui, `SBD ${identifier} must resolve to a parent SCD in drugs`);
     scdCui = String(parent.rxNormCui);
   }
   const rows = await db
-    .collection("rxnormdrugingredients_staging")
+    .collection("rxnormdrugingredients")
     .find({ drugRxNormCui: scdCui, isActive: true })
     .project({ _id: 0, ingredientRxNormCui: 1, ingredientName: 1 })
     .toArray();
@@ -117,12 +117,12 @@ async function main(): Promise<void> {
       },
     },
   );
-  assert.equal(findCalled, false, "Must never query drugclassifications_staging with non-canonical RxAUI");
+  assert.equal(findCalled, false, "Must never query drug classifications collection with non-canonical RxAUI");
   assert.deepEqual(skipped, []);
   console.log("  ✓ Unresolved RxAUI guard passed.");
 
   // [3/4] Live read-only Atlas verification across all 9 required drugs + 3-ingredient Trimbow
-  console.log("[3/4] Testing live read-only join against drugclassifications_staging (all 9+ targets)...");
+  console.log("[3/4] Testing live read-only join against production Stage 3 drug classifications (all 9+ targets)...");
   await connectToDatabase();
   const db = mongoose.connection.db!;
   try {
@@ -192,7 +192,7 @@ async function main(): Promise<void> {
       console.log(`  ✓ ${t.label}: ${items.length} classes across ${seenByIng.size} ing(s) -> ${topSample}`);
     }
 
-    // [4/4] End-to-end read-only Express route GET /api/drugs/:id (against current Stage 0 prod drugs + staging classifications)
+    // [4/4] End-to-end read-only Express route GET /api/drugs/:id (against production Stage 3 collections)
     console.log("[4/4] Testing live read-only GET /api/drugs/:id Express route...");
     const app = express();
     app.use("/api/drugs", drugRouter);
@@ -202,12 +202,12 @@ async function main(): Promise<void> {
     try {
       const addr = server.address() as { port: number };
       const simRes = await fetch(`http://127.0.0.1:${addr.port}/api/drugs/198211?namespace=rxcui`);
-      assert.equal(simRes.status, 200, "Stage 0 drug lookup for simvastatin 198211 via rxcui must return 200");
+      assert.equal(simRes.status, 200, "Stage 3 drug lookup for simvastatin 198211 via rxcui must return 200");
       const simJson = (await simRes.json()) as {
         classifications?: DrugClassificationItem[];
         classificationAttribution?: string;
       };
-      assert.ok((simJson.classifications?.length ?? 0) > 0, "Expected hydrated classifications from drugclassifications_staging");
+      assert.ok((simJson.classifications?.length ?? 0) > 0, "Expected hydrated classifications from drugclassifications");
       assert.equal(simJson.classifications?.[0]?.classType, "EPC", "First hydrated classification must be EPC");
       assert.equal(simJson.classificationAttribution, NLM_ATTRIBUTION_TEXT);
       assertValidClassificationItems("HTTP:simvastatin", simJson.classifications ?? []);

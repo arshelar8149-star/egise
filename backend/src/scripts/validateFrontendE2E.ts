@@ -1,8 +1,6 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import express from "express";
-import { DDInterInteractionModel } from "../models/ddinterInteraction.js";
-import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
 import interactionRouter from "../routes/interactionRoutes.js";
 
 const NOT_ESTABLISHED = "Not established in the available evidence.";
@@ -399,8 +397,6 @@ async function runValidation() {
     }
 
     // Check 5: CUI reverse order symmetry
-    const q1A = modalA.answers.find((a) => a.qNum === "Q1")?.answer;
-    const q1B = modalB.answers.find((a) => a.qNum === "Q1")?.answer;
     const q10A = modalA.answers.find((a) => a.qNum === "Q10")?.answer;
     const q10B = modalB.answers.find((a) => a.qNum === "Q10")?.answer;
     if (q10A !== q10B) {

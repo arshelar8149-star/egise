@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { deleteHistoryApi, getHistoryApi } from "../api/client";
+import { ApiError, deleteHistoryApi, getHistoryApi } from "../api/client";
 import DeleteHistoryModal from "../components/common/DeleteHistoryModal";
 import SeverityBadge from "../components/common/SeverityBadge";
 import { useAuth } from "../context/AuthContext";
@@ -8,7 +8,7 @@ import {
   getHistoryRecordDisplaySeverity,
   getHistorySeverityBreakdown,
 } from "../lib/historyPayload";
-import type { ActiveView, HistoryRecord, HistorySeverity } from "../types";
+import type { ActiveView, HistoryRecord } from "../types";
 
 type DashboardPageProps = {
   onNavigate: (view: ActiveView) => void;
@@ -39,7 +39,10 @@ export default function DashboardPage({
       setHistoryError(null);
       const data = await getHistoryApi(1, 5);
       setRecentHistory(data.records ?? []);
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        return;
+      }
       setHistoryError("Unable to retrieve recent activity.");
     } finally {
       setIsHistoryLoading(false);
@@ -52,16 +55,6 @@ export default function DashboardPage({
     }
   }, [isAuthenticated, loadRecentHistory]);
 
-  const handleKeyDownAction = (
-    e: React.KeyboardEvent,
-    action: () => void,
-  ) => {
-    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      action();
-    }
-  };
-
   async function handleConfirmDelete() {
     if (!recordToDelete) return;
 
@@ -73,7 +66,11 @@ export default function DashboardPage({
 
       setRecentHistory((prev) => prev.filter((r) => r._id !== recordToDelete._id));
       setRecordToDelete(null);
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setRecordToDelete(null);
+        return;
+      }
       setDeleteErrorMessage(
         "Unable to delete this interaction history record. Please try again.",
       );
@@ -145,7 +142,7 @@ export default function DashboardPage({
           </div>
 
           {/* Clinician badge details */}
-          <div className="flex shrink-0 items-center gap-3.5 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 sm:p-4">
+          <div className="flex max-w-full min-w-0 items-center gap-3.5 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 sm:p-4 md:shrink-0">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--egise-primary)] text-base font-bold text-white shadow-xs">
               {displayName.charAt(0).toUpperCase()}
             </div>
@@ -222,13 +219,10 @@ export default function DashboardPage({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {/* Action 1: Check Interactions */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Check Drug Interactions"
+          <button
+            type="button"
             onClick={() => onNavigate("analyzer")}
-            onKeyDown={(e) => handleKeyDownAction(e, () => onNavigate("analyzer"))}
-            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 text-left transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
           >
             <div className="space-y-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] transition group-hover:scale-105">
@@ -256,16 +250,13 @@ export default function DashboardPage({
             <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--egise-primary)]">
               Open Analyzer →
             </span>
-          </div>
+          </button>
 
           {/* Action 2: Search Drug Information */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Search Drug Information"
+          <button
+            type="button"
             onClick={() => onNavigate("drug-info")}
-            onKeyDown={(e) => handleKeyDownAction(e, () => onNavigate("drug-info"))}
-            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 text-left transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
           >
             <div className="space-y-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] transition group-hover:scale-105">
@@ -293,16 +284,13 @@ export default function DashboardPage({
             <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--egise-primary)]">
               Explore Catalog →
             </span>
-          </div>
+          </button>
 
           {/* Action 3: View Interaction Evidence */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="View Interaction Evidence"
+          <button
+            type="button"
             onClick={() => onNavigate("evidence")}
-            onKeyDown={(e) => handleKeyDownAction(e, () => onNavigate("evidence"))}
-            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 text-left transition-all hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
           >
             <div className="space-y-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--egise-primary-soft)] text-[var(--egise-primary)] transition group-hover:scale-105">
@@ -330,7 +318,7 @@ export default function DashboardPage({
             <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--egise-primary)]">
               Evidence Center →
             </span>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -438,16 +426,16 @@ export default function DashboardPage({
                 const breakdown = getHistorySeverityBreakdown(item);
 
                 return (
-                  <div
+                  <article
                     key={item._id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`View history record for ${item.medications.map((m) => m.name).join(" and ")}`}
-                    onClick={() => onNavigate("history")}
-                    onKeyDown={(e) => handleKeyDownAction(e, () => onNavigate("history"))}
-                    className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 transition hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)]"
+                    className="group flex flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-4 transition hover:border-[var(--egise-primary)]/50 hover:bg-[var(--egise-card-hover)] hover:shadow-xs"
                   >
-                    <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      aria-label={`View history record for ${item.medications.map((m) => m.name).join(" and ")}`}
+                      onClick={() => onNavigate("history")}
+                      className="w-full cursor-pointer space-y-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] rounded-lg"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-[var(--egise-text-muted)]">
                           {formatRelativeTime(item.createdAt) || formatHistoryDate(item.createdAt)}
@@ -496,16 +484,12 @@ export default function DashboardPage({
                           )}
                         </p>
                       </div>
-                    </div>
+                    </button>
 
                     <div className="mt-3 flex items-center justify-between border-t border-[var(--egise-border)] pt-2.5">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onReplay?.(item);
-                      }}
-                      onKeyDown={(e) => e.stopPropagation()}
+                      onClick={() => onReplay?.(item)}
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--egise-primary)]/40 bg-[var(--egise-primary-soft)] px-2.5 py-1 text-xs font-bold text-[var(--egise-primary)] transition hover:bg-[var(--egise-primary)] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] dark:hover:text-slate-950"
                       title="Replay this analysis in the Analyzer"
                     >
@@ -527,12 +511,10 @@ export default function DashboardPage({
 
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         setDeleteErrorMessage(null);
                         setRecordToDelete(item);
                       }}
-                      onKeyDown={(e) => e.stopPropagation()}
                       className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--egise-border)] px-2.5 py-1 text-xs font-semibold text-[var(--egise-text-secondary)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
                       title="Delete this record"
                     >
@@ -552,7 +534,7 @@ export default function DashboardPage({
                       <span>Delete</span>
                     </button>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -602,10 +584,10 @@ export default function DashboardPage({
               Clinical Explanations
             </div>
             <h4 className="text-sm font-bold text-[var(--egise-text)]">
-              12-Factor Mechanism Synthesis
+              9-Question Interaction Guidance
             </h4>
             <p className="mt-1 text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-              Evidence-based answers addressing mechanisms, clinical monitoring, and warning symptoms.
+              Evidence-based answers across nine standardized clinical questions (Q1–Q9), including mechanisms, combined symptoms and warning signs, monitoring, and patient risk factors.
             </p>
           </div>
 

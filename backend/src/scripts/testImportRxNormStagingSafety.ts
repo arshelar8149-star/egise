@@ -79,7 +79,7 @@ function createMockImportDb(params: {
   const accessedCollections: ImportRxNormTargetCollection[] = [];
 
   const makeCollectionHandle = (
-    target: ImportRxNormTargetCollection,
+    _target: ImportRxNormTargetCollection,
     rows: Array<Record<string, unknown>>,
     writeLog: Array<Array<Record<string, unknown>>>,
   ): ImportRxNormCollectionLike => ({
@@ -654,7 +654,7 @@ async function runTests(): Promise<void> {
       detectStage: async () => "stage3_canonical_rxcui",
       findDrugsByField: async (field, values) =>
         mockApply.stagingDocs.filter((d) => values.includes(String(d[field] ?? ""))),
-      findMappingsByField: async (field, values) =>
+      findMappingsByField: async (_field, values) =>
         values.includes("2747295") || values.includes("13064450")
           ? [
               {

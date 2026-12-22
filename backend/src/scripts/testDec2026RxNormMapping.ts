@@ -370,9 +370,9 @@ async function runDec2026MappingTests(): Promise<void> {
   console.log("  ✓ Real aui_to_cui.json resolves new Dec 2026 AUIs/CUIs and retained legacy AUIs end-to-end.");
 
   // ---------------------------------------------------------------------------
-  // Suite 5: Read-Only Live Stage 0 MongoDB Legacy & Re-minted AUI Compatibility
+  // Suite 5: Read-Only Live MongoDB Legacy & Re-minted AUI/CUI Compatibility
   // ---------------------------------------------------------------------------
-  console.log("\n[5/5] Verifying live Stage 0 MongoDB read-only legacy & re-minted AUI compatibility...");
+  console.log("\n[5/5] Verifying live MongoDB read-only legacy & re-minted AUI/CUI compatibility...");
   await connectToDatabase();
   clearRxNormResolutionCache();
 
@@ -383,7 +383,7 @@ async function runDec2026MappingTests(): Promise<void> {
     { identifier: "2747295", namespace: "rxcui", source: "rxnorm_cui_explicit" }, // canonical CUI for 13064450
   ]);
 
-  assert.equal(liveCompat.databaseStage, "stage0_legacy_rxaui");
+  assert.equal(liveCompat.databaseStage, "stage3_canonical_rxcui");
   assert.equal(liveCompat.entries[0].status, "resolved");
   assert.equal(liveCompat.entries[0].canonicalDrugRxNormCui, "2107320");
   assert.equal(liveCompat.entries[1].status, "resolved");
@@ -393,7 +393,7 @@ async function runDec2026MappingTests(): Promise<void> {
   assert.equal(liveCompat.entries[3].status, "resolved");
   assert.equal(liveCompat.entries[3].legacyDrugRxAui, "13064450");
 
-  console.log("  ✓ Live Stage 0 MongoDB legacy & re-minted AUI lookups preserved 100%.");
+  console.log("  ✓ Live Stage 3 MongoDB legacy & re-minted AUI/CUI lookups preserved 100%.");
   console.log("\n=== All 5 Task 3B December 2026 RxNorm Mapping Suites Passed ===");
 }
 

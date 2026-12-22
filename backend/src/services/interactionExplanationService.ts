@@ -1,21 +1,32 @@
 import type { DDInterInteraction } from "../models/ddinterInteraction.js";
 import {
-  ALL_EVIDENCE_CATEGORIES,
-  CATEGORY_TO_ANSWER_KEY,
+  buildFallbackAnswer,
+  isFallbackAnswerText,
   NOT_ESTABLISHED,
   type AnswerKey,
   type CategoryAnswer,
   type DailyMedRecord,
   type EvidenceCategory,
   type EvidenceRef,
+  type EvidenceScope,
+  type FallbackContext,
 } from "./evidenceCategoryTypes.js";
 import {
   EvidenceCategoryEngine,
   isSubstantiallyDuplicateOfMainEffect,
+  type EvidenceEngineOptions,
 } from "./evidenceCategoryEngine.js";
 
-export type { DailyMedRecord, EvidenceRef, AnswerKey, EvidenceCategory };
-export { NOT_ESTABLISHED };
+export type {
+  DailyMedRecord,
+  EvidenceRef,
+  AnswerKey,
+  EvidenceCategory,
+  EvidenceScope,
+  EvidenceEngineOptions,
+  FallbackContext,
+};
+export { NOT_ESTABLISHED, buildFallbackAnswer, isFallbackAnswerText };
 
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+/;
 
@@ -44,6 +55,8 @@ function combineSymptomsAndWarnings(
   answer: string;
   evidenceSource?: string;
   evidence: EvidenceRef[];
+  evidenceScope: EvidenceScope;
+  matchedClassName?: string;
 } {
   const mainEffectText =
     mainEffectFinding?.established && mainEffectFinding.answer !== NOT_ESTABLISHED
@@ -87,38 +100,56 @@ function combineSymptomsAndWarnings(
     }
 
     const combinedSentenceCount = combinedText.split(SENTENCE_SPLIT_RE).filter(Boolean).length;
-    if (combinedText.length > 600 || combinedSentenceCount > 5) {
+    if (combinedText.length > 900 || combinedSentenceCount > 6) {
       // Keep the shortest direct evidence when combining both categories would
       // produce an overlong or poorly segmented answer.
       return symText.length <= warnText.length
-        ? formatAnswer(symptomsFinding)
-        : formatAnswer(warningsFinding);
+        ? formatEstablishedAnswer(symptomsFinding)
+        : formatEstablishedAnswer(warningsFinding);
     }
 
     const combinedRefs = uniqueRefs([...symptomsFinding.evidence, ...warningsFinding.evidence]);
     const evidenceSource =
-      combinedRefs.map((ref) => `${ref.sourceName}, ${ref.sourceSection}`).join("; ") || undefined;
+      combinedRefs.map((ref) => formatRefLabel(ref)).join("; ") || undefined;
+    const combinedScope: EvidenceScope =
+      symptomsFinding.evidenceScope === "exact_pair" || warningsFinding.evidenceScope === "exact_pair"
+        ? "exact_pair"
+        : symptomsFinding.evidenceScope === "drug_class" || warningsFinding.evidenceScope === "drug_class"
+          ? "drug_class"
+          : "not_reported";
 
     return {
       answer: combinedText,
       evidenceSource,
       evidence: combinedRefs,
+      evidenceScope: combinedScope,
+      ...(symptomsFinding.matchedClassName || warningsFinding.matchedClassName
+        ? { matchedClassName: symptomsFinding.matchedClassName ?? warningsFinding.matchedClassName }
+        : {}),
     };
   }
 
   if (hasSymptoms) {
-    return formatAnswer(symptomsFinding);
+    return formatEstablishedAnswer(symptomsFinding);
   }
 
   if (hasWarnings) {
-    return formatAnswer(warningsFinding);
+    return formatEstablishedAnswer(warningsFinding);
   }
 
   return {
     answer: NOT_ESTABLISHED,
     evidenceSource: undefined,
     evidence: [],
+    evidenceScope: "not_reported",
   };
+}
+
+function formatRefLabel(ref: EvidenceRef): string {
+  if (ref.evidenceScope === "drug_class" && ref.matchedClassName) {
+    return `${ref.sourceName}, ${ref.sourceSection} (class match: ${ref.matchedClassName})`;
+  }
+  return `${ref.sourceName}, ${ref.sourceSection}`;
 }
 
 /**
@@ -133,6 +164,7 @@ export function buildInteractionExplanation(
   ddinter: DDInterInteraction | undefined,
   dailyEvidence: DailyMedRecord[],
   resolvedIngredientNames: Map<string, string> = new Map(),
+  engineOptions: EvidenceEngineOptions = {},
 ) {
   // 1. Resolve drug names for the pair
   const nameById = new Map<string, string>();
@@ -204,47 +236,79 @@ export function buildInteractionExplanation(
     secondName,
     ddinter,
     dailyEvidence,
+    engineOptions,
   );
 
   const categoryFindings: Record<EvidenceCategory, CategoryAnswer> =
     engine.evaluateAll();
 
-  // 3. Map categories to exactly nine structured answers (Q1–Q9)
-  // Q5 combines symptoms, effects, and warning signs without duplicating generic clinical effects
-  const answers: Record<
-    AnswerKey,
-    {
-      answer: string;
-      evidenceSource?: string;
-      evidence: EvidenceRef[];
-    }
-  > = {
-    isInteraction: formatAnswer(categoryFindings.interaction),
-    severity: formatAnswer(categoryFindings.severity),
-    mainEffect: formatAnswer(categoryFindings.main_effect),
-    whyItHappens: formatAnswer(categoryFindings.mechanism),
-    symptomsAndEffects: combineSymptomsAndWarnings(
-      categoryFindings.symptoms_effects,
-      categoryFindings.warning_symptoms,
-      categoryFindings.main_effect,
-    ),
-    interactionType: formatAnswer(categoryFindings.interaction_type),
-    monitoring: formatAnswer(categoryFindings.monitoring),
-    whatToDo: formatAnswer(categoryFindings.recommended_action),
-    patientFactors: formatAnswer(categoryFindings.patient_factors),
+  // 3. Map categories to exactly nine structured answers (Q1–Q9) using strict
+  //    Evidence-First, Fallback-Second per question.
+  //    Q5 combines symptoms, effects, and warning signs without duplicating generic clinical effects.
+  const hasRealEvidence = (finding: CategoryAnswer) =>
+    finding.established &&
+    finding.answer !== NOT_ESTABLISHED &&
+    finding.evidence.length > 0 &&
+    finding.evidenceScope !== "not_reported";
+
+  const hasInteraction = hasRealEvidence(categoryFindings.interaction);
+  const hasSeverity = hasRealEvidence(categoryFindings.severity);
+  const hasManagement =
+    hasRealEvidence(categoryFindings.monitoring) ||
+    hasRealEvidence(categoryFindings.recommended_action);
+
+  const fallbackCtx: FallbackContext = {
+    firstName,
+    secondName,
+    hasInteraction,
+    hasSeverity,
+    hasManagement,
   };
 
-  // 4. Trace all cited evidence sources
+  const rawSymptomsAndWarnings = combineSymptomsAndWarnings(
+    categoryFindings.symptoms_effects,
+    categoryFindings.warning_symptoms,
+    categoryFindings.main_effect,
+  );
+  const symptomsResult: FormattedAnswer =
+    rawSymptomsAndWarnings.evidence.length > 0 &&
+    rawSymptomsAndWarnings.evidenceScope !== "not_reported" &&
+    rawSymptomsAndWarnings.answer !== NOT_ESTABLISHED
+      ? { ...rawSymptomsAndWarnings, isFallback: false }
+      : {
+          answer: buildFallbackAnswer("symptomsAndEffects", fallbackCtx),
+          evidenceSource: undefined,
+          evidence: [],
+          evidenceScope: "not_reported",
+          isFallback: true,
+        };
+
+  const answers: Record<AnswerKey, FormattedAnswer> = {
+    isInteraction: formatAnswer("isInteraction", categoryFindings.interaction, fallbackCtx),
+    severity: formatAnswer("severity", categoryFindings.severity, fallbackCtx),
+    mainEffect: formatAnswer("mainEffect", categoryFindings.main_effect, fallbackCtx),
+    whyItHappens: formatAnswer("whyItHappens", categoryFindings.mechanism, fallbackCtx),
+    symptomsAndEffects: symptomsResult,
+    interactionType: formatAnswer("interactionType", categoryFindings.interaction_type, fallbackCtx),
+    monitoring: formatAnswer("monitoring", categoryFindings.monitoring, fallbackCtx),
+    whatToDo: formatAnswer("whatToDo", categoryFindings.recommended_action, fallbackCtx),
+    patientFactors: formatAnswer("patientFactors", categoryFindings.patient_factors, fallbackCtx),
+  };
+
+  // 4. Trace ONLY real cited evidence sources (fallback answers never contribute evidence)
   const collectedRefs: EvidenceRef[] = [];
   for (const ans of Object.values(answers)) {
+    if (ans.isFallback || ans.evidenceScope === "not_reported") continue;
     for (const ref of ans.evidence) {
       collectedRefs.push(ref);
     }
   }
   const allRefs = uniqueRefs(collectedRefs);
 
-  const evidenceSources = allRefs.map(
-    (ref) => `${ref.sourceName} ${ref.sourceVersion} — ${ref.sourceSection}`,
+  const evidenceSources = allRefs.map((ref) =>
+    ref.evidenceScope === "drug_class" && ref.matchedClassName
+      ? `${ref.sourceName} ${ref.sourceVersion} — ${ref.sourceSection} (class match: ${ref.matchedClassName})`
+      : `${ref.sourceName} ${ref.sourceVersion} — ${ref.sourceSection}`,
   );
 
   const primaryRef = allRefs[0]
@@ -259,7 +323,8 @@ export function buildInteractionExplanation(
   const whyItMatters = answers.whyItHappens.answer;
 
   const whatToWatchFor =
-    answers.symptomsAndEffects.answer !== NOT_ESTABLISHED
+    !answers.symptomsAndEffects.isFallback &&
+    answers.symptomsAndEffects.evidence.length > 0
       ? [answers.symptomsAndEffects.answer]
       : [];
 
@@ -281,21 +346,68 @@ export function buildInteractionExplanation(
   };
 }
 
-function formatAnswer(finding: CategoryAnswer): {
+type FormattedAnswer = {
   answer: string;
   evidenceSource?: string;
   evidence: EvidenceRef[];
+  evidenceScope: EvidenceScope;
+  matchedClassName?: string;
+  isFallback: boolean;
+};
+
+function formatEstablishedAnswer(finding: CategoryAnswer): {
+  answer: string;
+  evidenceSource?: string;
+  evidence: EvidenceRef[];
+  evidenceScope: EvidenceScope;
+  matchedClassName?: string;
 } {
   const uniqueEv = uniqueRefs(finding.evidence);
-
   const evidenceSource =
     uniqueEv.length > 0
-      ? uniqueEv.map((ref) => `${ref.sourceName}, ${ref.sourceSection}`).join("; ")
+      ? uniqueEv.map((ref) => formatRefLabel(ref)).join("; ")
       : undefined;
+  return {
+    answer: finding.answer,
+    evidenceSource,
+    evidence: uniqueEv,
+    evidenceScope: finding.evidenceScope ?? "exact_pair",
+    ...(finding.matchedClassName ? { matchedClassName: finding.matchedClassName } : {}),
+  };
+}
+
+function formatAnswer(
+  key: AnswerKey,
+  finding: CategoryAnswer,
+  fallbackCtx: FallbackContext,
+): FormattedAnswer {
+  const uniqueEv = uniqueRefs(finding.evidence);
+  const hasEvidence =
+    finding.established &&
+    finding.answer !== NOT_ESTABLISHED &&
+    uniqueEv.length > 0 &&
+    finding.evidenceScope !== "not_reported";
+
+  if (!hasEvidence) {
+    return {
+      answer: buildFallbackAnswer(key, fallbackCtx),
+      evidenceSource: undefined,
+      evidence: [],
+      evidenceScope: "not_reported",
+      isFallback: true,
+    };
+  }
+
+  const evidenceSource = uniqueEv.map((ref) => formatRefLabel(ref)).join("; ");
+  const evidenceScope: EvidenceScope =
+    finding.evidenceScope ?? "exact_pair";
 
   return {
     answer: finding.answer,
     evidenceSource,
     evidence: uniqueEv,
+    evidenceScope,
+    ...(finding.matchedClassName ? { matchedClassName: finding.matchedClassName } : {}),
+    isFallback: false,
   };
 }

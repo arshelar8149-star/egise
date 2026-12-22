@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import mongoose from "mongoose";
 import { connectToDatabase } from "./database.js";
 import drugRouter from "./routes/drugRoutes.js";
 import interactionRouter from "./routes/interactionRoutes.js";
@@ -99,12 +100,24 @@ const generalRateLimiter = rateLimit({
 const port =
   Number(process.env.PORT) ||
   Number(process.env.BACKEND_PORT) ||
-  3000;
+  4010;
 
 app.get("/health", (_request, response) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+  if (!dbConnected) {
+    response.status(503).json({
+      status: "degraded",
+      service: "backend",
+      database: "disconnected",
+    });
+    return;
+  }
+
   response.json({
     status: "ok",
     service: "backend",
+    database: "connected",
+    port,
   });
 });
 
@@ -154,11 +167,37 @@ async function startServer(): Promise<void> {
     loadAuiToCuiDictionaries();
     await connectToDatabase();
 
-    app.listen(port, () => {
+    const server = app.listen(port, () => {
       console.info(
         `Backend service listening on port ${port}`,
       );
     });
+
+    server.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") {
+        console.error(
+          `Backend could not start: port ${port} is already in use by another process. Stop the conflicting process or update BACKEND_PORT explicitly.`,
+        );
+      } else {
+        console.error("Backend HTTP server error:", error.message);
+      }
+      void mongoose.disconnect().finally(() => {
+        process.exit(1);
+      });
+    });
+
+    const shutdown = (signal: NodeJS.Signals): void => {
+      console.info(`Received ${signal}; shutting down AEGIS backend cleanly.`);
+      server.close(() => {
+        void mongoose.disconnect().finally(() => {
+          process.exit(0);
+        });
+      });
+      setTimeout(() => process.exit(1), 10_000).unref();
+    };
+
+    process.once("SIGINT", () => shutdown("SIGINT"));
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
   } catch (error) {
     console.error(
       "Backend could not start:",

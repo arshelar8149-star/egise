@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 
-import { buildPairResultLookupMap, lookupPairResult } from "../../lib/utils";
+import {
+  buildPairResultLookupMap,
+  getMedicationSelectionKey,
+  lookupPairResult,
+} from "../../lib/utils";
 import { parseRxNormConcept } from "../../lib/rxNormParser";
 import { DosageFormSvgIcon } from "../common/DosageFormVisual";
 
@@ -23,7 +27,8 @@ export type NetworkSeverityFilter =
   | "MODERATE"
   | "MINOR"
   | "UNKNOWN"
-  | "PV_SIGNAL";
+  | "PV_SIGNAL"
+  | "NO_EVIDENCE";
 
 type NetworkEdge = {
   id: string;
@@ -38,8 +43,9 @@ type NetworkEdge = {
   secondMed: Medication;
   strokeColor: string;
   strokeWidth: number;
+  strokeDasharray?: string;
   label: string;
-  classificationCategory: "MAJOR" | "MODERATE" | "MINOR" | "UNKNOWN" | "PV_SIGNAL";
+  classificationCategory: Exclude<NetworkSeverityFilter, "ALL">;
 };
 
 function getClassificationStyle(level?: string) {
@@ -299,7 +305,7 @@ export default function InteractionNetwork({
                 : "UNKNOWN";
 
         edges.push({
-          id: `${first.rxNormCui}-${second.rxNormCui}`,
+          id: `${getMedicationSelectionKey(first)}-${getMedicationSelectionKey(second)}`,
           startIndex: i,
           endIndex: j,
           startX: startPt.x,
@@ -324,7 +330,7 @@ export default function InteractionNetwork({
        */
       if (twosides) {
         edges.push({
-          id: `${first.rxNormCui}-${second.rxNormCui}`,
+          id: `${getMedicationSelectionKey(first)}-${getMedicationSelectionKey(second)}`,
           startIndex: i,
           endIndex: j,
           startX: startPt.x,
@@ -349,8 +355,13 @@ export default function InteractionNetwork({
        * The pair was evaluated, so represent it with
        * a solid neutral line.
        */
+      const isUnmapped =
+        pairResult.lookupStatus === "unmapped_ingredient" ||
+        !pairResult.firstMedicationIngredients?.length ||
+        !pairResult.secondMedicationIngredients?.length;
+
       edges.push({
-        id: `${first.rxNormCui}-${second.rxNormCui}`,
+        id: `${getMedicationSelectionKey(first)}-${getMedicationSelectionKey(second)}`,
         startIndex: i,
         endIndex: j,
         startX: startPt.x,
@@ -360,10 +371,13 @@ export default function InteractionNetwork({
         pairResult,
         firstMed: first,
         secondMed: second,
-        strokeColor: "var(--egise-text-secondary)",
+        strokeColor: isUnmapped ? "#d97706" : "var(--egise-text-secondary)",
         strokeWidth: 2,
-        label: "No supported evidence identified",
-        classificationCategory: "UNKNOWN",
+        strokeDasharray: isUnmapped ? "6 4" : undefined,
+        label: isUnmapped
+          ? "Unmapped concept — ingredients not resolved"
+          : "No supported evidence identified",
+        classificationCategory: "NO_EVIDENCE",
       });
     }
   }
@@ -378,6 +392,7 @@ export default function InteractionNetwork({
   const minorCount = edges.filter((e) => e.classificationCategory === "MINOR").length;
   const unknownCount = edges.filter((e) => e.classificationCategory === "UNKNOWN").length;
   const pvCount = edges.filter((e) => e.classificationCategory === "PV_SIGNAL").length;
+  const noEvidenceCount = edges.filter((e) => e.classificationCategory === "NO_EVIDENCE").length;
 
   const filterOptions: {
     id: NetworkSeverityFilter;
@@ -389,8 +404,9 @@ export default function InteractionNetwork({
     { id: "MAJOR", label: "Major", count: majorCount, dotColor: "bg-red-500" },
     { id: "MODERATE", label: "Moderate", count: moderateCount, dotColor: "bg-orange-500" },
     { id: "MINOR", label: "Minor", count: minorCount, dotColor: "bg-yellow-500" },
-    { id: "UNKNOWN", label: "Unknown / Unclassified", count: unknownCount, dotColor: "bg-slate-400" },
+    { id: "UNKNOWN", label: "Unknown", count: unknownCount, dotColor: "bg-slate-400" },
     { id: "PV_SIGNAL", label: "PV Signal", count: pvCount, dotColor: "bg-sky-500" },
+    { id: "NO_EVIDENCE", label: "No Evidence / Unmapped", count: noEvidenceCount, dotColor: "bg-amber-500" },
   ];
 
   const activeFilterLabel =
@@ -610,9 +626,12 @@ export default function InteractionNetwork({
               viewBox={`0 0 ${width} ${height}`}
               width={scaledWidth}
               height={scaledHeight}
+              role="img"
+              aria-label={`Medication interaction network graph with ${medications.length} medications and ${visibleEdges.length} visible pair connections`}
               className="max-w-none select-none transition-all duration-150"
               style={{ width: `${scaledWidth}px`, height: `${scaledHeight}px` }}
             >
+              <title>Medication interaction network graph</title>
           {/* Edges */}
           {visibleEdges.map((edge) => {
             const isHovered =
@@ -635,9 +654,14 @@ export default function InteractionNetwork({
             return (
               <g
                 key={edge.id}
-                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={`View interaction evidence for ${edge.firstMed.name} and ${edge.secondMed.name}: ${edge.label}`}
+                className="cursor-pointer focus:outline-none focus-visible:opacity-100"
                 onMouseEnter={() => setHoveredEdgeId(edge.id)}
                 onMouseLeave={() => setHoveredEdgeId(null)}
+                onFocus={() => setHoveredEdgeId(edge.id)}
+                onBlur={() => setHoveredEdgeId(null)}
                 onClick={() =>
                   onSelectPair(
                     edge.pairResult,
@@ -645,6 +669,12 @@ export default function InteractionNetwork({
                     edge.secondMed,
                   )
                 }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectPair(edge.pairResult, edge.firstMed, edge.secondMed);
+                  }
+                }}
               >
                 {/* Invisible hit target */}
                 <line
@@ -663,6 +693,7 @@ export default function InteractionNetwork({
                   x2={edge.endX}
                   y2={edge.endY}
                   stroke={edge.strokeColor}
+                  strokeDasharray={edge.strokeDasharray}
                   strokeWidth={
                     isHovered
                       ? edge.strokeWidth + 1.5
@@ -755,9 +786,12 @@ export default function InteractionNetwork({
 
             return (
               <g
-                key={med.rxNormCui}
+                key={getMedicationSelectionKey(med)}
                 transform={`translate(${pos.x}, ${pos.y})`}
-                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={`${drugName}${strength ? ` ${strength}` : ""}: ${isIsolated ? `0 connections under ${activeFilterLabel} filter` : `${connectedEdgeCount} active connection${connectedEdgeCount === 1 ? "" : "s"}`}. View medication details.`}
+                className="cursor-pointer focus:outline-none"
                 opacity={isIsolated ? 0.48 : 1}
                 onMouseEnter={() =>
                   setHoveredNodeIndex(index)
@@ -765,7 +799,15 @@ export default function InteractionNetwork({
                 onMouseLeave={() =>
                   setHoveredNodeIndex(null)
                 }
+                onFocus={() => setHoveredNodeIndex(index)}
+                onBlur={() => setHoveredNodeIndex(null)}
                 onClick={() => onSelectDrug?.(med)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectDrug?.(med);
+                  }
+                }}
               >
                 <title>{`${drugName}${strength ? ` ${strength}` : ""} - ${isIsolated ? `0 connections under ${activeFilterLabel} filter` : `${connectedEdgeCount} active connection(s)`}`}</title>
 
@@ -974,6 +1016,15 @@ export default function InteractionNetwork({
                   Pair evaluated; no supported interaction evidence identified
                 </span>
               </div>
+
+              {/* Unmapped concept */}
+              <div className="flex items-center gap-2">
+                <span className="w-7 border-t-2 border-dashed border-amber-600" />
+
+                <span className="text-xs text-[var(--egise-text-secondary)]">
+                  Unmapped concept (active ingredients not resolved)
+                </span>
+              </div>
             </div>
           </div>
 
@@ -985,7 +1036,9 @@ export default function InteractionNetwork({
               every medication pair is evaluated. A neutral line means that the
               pair was evaluated but no supported interaction evidence was
               identified in the currently indexed sources. It should not be
-              interpreted as proof that no interaction exists.
+              interpreted as proof that no interaction exists. TWOSIDES PV
+              signals represent statistical reporting associations and do not
+              establish causality.
             </p>
           </div>
         </div>

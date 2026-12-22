@@ -21,7 +21,6 @@ import {
   extractSideEffectBullets,
   extractPrecautionBullets,
   type DrugEvidenceSection,
-  type DrugClassificationItem,
   type ResolvedIngredient,
 } from "../services/drugInformationService.js";
 import { DailyMedEvidenceModel } from "../models/dailyMedEvidence.js";
@@ -683,7 +682,7 @@ async function runTests(): Promise<void> {
     });
     assert.equal(comboIngredients.length, 2, "Must resolve 2 constituent ingredients");
 
-    const { precautions, sideEffects } = await extractDailyMedEvidenceForIngredients(comboIngredients);
+    const { precautions } = await extractDailyMedEvidenceForIngredients(comboIngredients);
 
     const amlodipinePrecautions = precautions.filter((p) => p.ingredientName?.toLowerCase().includes("amlodipine"));
     const atorvastatinPrecautions = precautions.filter((p) => p.ingredientName?.toLowerCase().includes("atorvastatin"));

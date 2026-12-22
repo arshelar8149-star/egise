@@ -1082,10 +1082,10 @@ async function runTests(): Promise<void> {
   );
 
   // ---------------------------------------------------------------------------
-  // 4. Live Stage 0 Read-Only MongoDB Resolver Assertions (All 17 IDs)
+  // 4. Live Stage 3 (Post-Cutover) Read-Only MongoDB Resolver Assertions (All 17 IDs)
   // ---------------------------------------------------------------------------
   console.log(
-    "\n[4/5] Verifying live Stage 0 MongoDB read-only resolution across all 17 IDs...",
+    "\n[4/5] Verifying live Stage 3 MongoDB read-only resolution across all 17 IDs...",
   );
   await connectToDatabase();
   clearRxNormResolutionCache();
@@ -1097,12 +1097,12 @@ async function runTests(): Promise<void> {
       source: "api_request",
     })),
   );
-  assert.equal(liveUnknownBatch.databaseStage, "stage0_legacy_rxaui");
+  assert.equal(liveUnknownBatch.databaseStage, "stage3_canonical_rxcui");
   for (const entry of liveUnknownBatch.entries) {
     assert.equal(
       entry.status,
       "ambiguous_namespace_collision",
-      `Live Stage 0 unknown request for ${entry.requestedIdentifier} must return ambiguous_namespace_collision (got ${entry.status})`,
+      `Live Stage 3 unknown request for ${entry.requestedIdentifier} must return ambiguous_namespace_collision (got ${entry.status})`,
     );
     assert.equal(entry.ingredients.length, 0);
   }
@@ -1124,11 +1124,11 @@ async function runTests(): Promise<void> {
   assert.equal(liveIng2756711.canonicalResolved, false);
 
   console.log(
-    "  ✓ Live Stage 0 MongoDB returns ambiguous_namespace_collision for all 17 unknown-namespace IDs.",
+    "  ✓ Live Stage 3 MongoDB returns ambiguous_namespace_collision for all 17 unknown-namespace IDs.",
   );
 
   // ---------------------------------------------------------------------------
-  // 5. Live Stage 0 Read-Only Express API Route Assertions
+  // 5. Live Stage 3 Read-Only Express API Route Assertions
   // ---------------------------------------------------------------------------
   console.log(
     "\n[5/5] Testing read-only live Express drug & interaction endpoints...",
@@ -1155,13 +1155,26 @@ async function runTests(): Promise<void> {
       );
     }
 
-    // Mismatched name hints on 2180558 & 2756711 -> HTTP 409 (never leak azelastine / nilotinib)
+    // Post-cutover Stage 3: distinctive matching brand names disambiguate cleanly to rxcui side
     const gloperbaRes = await fetch(`${baseUrl}/api/drugs/2180558?name=Gloperba`);
-    assert.equal(gloperbaRes.status, 409);
-    const nelkarmiRes = await fetch(`${baseUrl}/api/drugs/2756711?name=Nelkarmi`);
-    assert.equal(nelkarmiRes.status, 409);
+    assert.equal(gloperbaRes.status, 200);
+    const gloperbaByNameBody = (await gloperbaRes.json()) as {
+      displayName: string;
+      identifierNamespace: string;
+    };
+    assert.match(gloperbaByNameBody.displayName.toLowerCase(), /colchicine/);
+    assert.equal(gloperbaByNameBody.identifierNamespace, "rxcui");
 
-    // Explicit RxAUI succeeds (200); explicit RxCUI for unindexed Dec 2026 SBDs returns 404 (no cross-namespace leak)
+    const nelkarmiRes = await fetch(`${baseUrl}/api/drugs/2756711?name=Nelkarmi`);
+    assert.equal(nelkarmiRes.status, 200);
+    const nelkarmiByNameBody = (await nelkarmiRes.json()) as {
+      displayName: string;
+      identifierNamespace: string;
+    };
+    assert.match(nelkarmiByNameBody.displayName.toLowerCase(), /neladalkib/);
+    assert.equal(nelkarmiByNameBody.identifierNamespace, "rxcui");
+
+    // Explicit RxAUI and explicit RxCUI both resolve to their exact respective namespaces (no cross-namespace leak)
     const azelastineAuiRes = await fetch(
       `${baseUrl}/api/drugs/2180558?namespace=rxaui&source=rxnorm_aui_explicit`,
     );
@@ -1176,7 +1189,13 @@ async function runTests(): Promise<void> {
     const gloperbaCuiRes = await fetch(
       `${baseUrl}/api/drugs/2180558?namespace=rxcui&source=rxnorm_cui_explicit`,
     );
-    assert.equal(gloperbaCuiRes.status, 404);
+    assert.equal(gloperbaCuiRes.status, 200);
+    const gloperbaCuiBody = (await gloperbaCuiRes.json()) as {
+      displayName: string;
+      identifierNamespace: string;
+    };
+    assert.match(gloperbaCuiBody.displayName.toLowerCase(), /colchicine/);
+    assert.equal(gloperbaCuiBody.identifierNamespace, "rxcui");
 
     const nilotinibAuiRes = await fetch(
       `${baseUrl}/api/drugs/2756711?namespace=rxaui&source=rxnorm_aui_explicit`,
@@ -1192,7 +1211,13 @@ async function runTests(): Promise<void> {
     const nelkarmiCuiRes = await fetch(
       `${baseUrl}/api/drugs/2756711?namespace=rxcui&source=rxnorm_cui_explicit`,
     );
-    assert.equal(nelkarmiCuiRes.status, 404);
+    assert.equal(nelkarmiCuiRes.status, 200);
+    const nelkarmiCuiBody = (await nelkarmiCuiRes.json()) as {
+      displayName: string;
+      identifierNamespace: string;
+    };
+    assert.match(nelkarmiCuiBody.displayName.toLowerCase(), /neladalkib/);
+    assert.equal(nelkarmiCuiBody.identifierNamespace, "rxcui");
 
     // Legitimate name disambiguation when matching concept exists
     const nilotinibByName = await fetch(

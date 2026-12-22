@@ -722,6 +722,33 @@ function buildDrugCandidateForNamespace(params: {
   };
 }
 
+const GENERIC_DISAMBIGUATION_STOPWORDS = new Set([
+  "oral", "tablet", "tablets", "capsule", "capsules", "solution", "suspension",
+  "cream", "ointment", "gel", "patch", "spray", "injection", "injectable",
+  "acid", "sodium", "potassium", "calcium", "magnesium", "chloride",
+  "hydrochloride", "hcl", "sulfate", "phosphate", "acetate", "citrate",
+  "maleate", "fumarate", "succinate", "tartrate", "mesylate", "extended",
+  "delayed", "release", "film", "coated", "liquid", "topical", "nasal",
+  "ophthalmic", "otic", "inhaler", "inhalation", "powder", "granules",
+  "lozenge", "syrup", "suppository", "pack", "drug", "kit", "base", "salt",
+  "mg", "mcg", "ml", "hr", "er", "xr", "dr", "sr", "cr", "iv", "im",
+]);
+
+function hasDistinctiveDisambiguationToken(value: string): boolean {
+  const tokens = value.split(/[^a-z0-9]+/i).filter(Boolean);
+  return tokens.some(
+    (token) =>
+      token.length >= 4 &&
+      !/^\d+$/.test(token) &&
+      !GENERIC_DISAMBIGUATION_STOPWORDS.has(token.toLowerCase()),
+  );
+}
+
+function containsWordBoundedPhrase(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(haystack);
+}
+
 function candidateMatchesExpectedName(
   candidate: NamespaceDrugCandidate,
   expectedName: string,
@@ -748,13 +775,24 @@ function candidateMatchesExpectedName(
     .map((n) => normalizeRxNormName(n))
     .filter(Boolean);
 
+  const expectedIsDistinctive = hasDistinctiveDisambiguationToken(normExpected);
+
   for (const name of candidateNames) {
     if (name === normExpected) {
       return true;
     }
     if (
+      expectedIsDistinctive &&
       normExpected.length >= 4 &&
-      (name.includes(normExpected) || normExpected.includes(name))
+      containsWordBoundedPhrase(name, normExpected)
+    ) {
+      return true;
+    }
+    if (
+      expectedIsDistinctive &&
+      hasDistinctiveDisambiguationToken(name) &&
+      name.length >= 4 &&
+      containsWordBoundedPhrase(normExpected, name)
     ) {
       return true;
     }

@@ -9,7 +9,7 @@ import {
 } from "../api/client";
 import DosageFormVisual from "../components/common/DosageFormVisual";
 import { parseRxNormConcept } from "../lib/rxNormParser";
-import { safeHttpUrl } from "../lib/utils";
+import { getMedicationSelectionKey, safeHttpUrl } from "../lib/utils";
 import type { DrugSearchResult } from "../types";
 
 type DrugInformationPageProps = {
@@ -32,20 +32,58 @@ export default function DrugInformationPage({
   const [searchStarted, setSearchStarted] = useState(false);
 
   const searchControllerRef = useRef<AbortController | null>(null);
+  const searchRequestIdRef = useRef(0);
+  const detailControllerRef = useRef<AbortController | null>(null);
+  const detailRequestIdRef = useRef(0);
 
   useEffect(() => {
-    const cuiToLoad =
-      initialRxNormCui ||
-      (typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("cui") || undefined
-        : undefined);
+    return () => {
+      searchControllerRef.current?.abort();
+      detailControllerRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const params =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : null;
+    const cuiToLoad = initialRxNormCui || params?.get("cui") || undefined;
 
     if (!cuiToLoad) {
       return;
     }
 
-    void loadDrugInformation(cuiToLoad);
+    const nsParam = params?.get("namespace");
+    const namespace: DrugSearchResult["identifierNamespace"] | undefined =
+      nsParam === "rxcui" || nsParam === "rxaui" ? nsParam : undefined;
+    const sourceParam = params?.get("source");
+    const source: DrugSearchResult["identifierSource"] | undefined =
+      sourceParam === "rxnorm_cui_explicit" ||
+      sourceParam === "rxnorm_aui_explicit" ||
+      sourceParam === "history_record" ||
+      sourceParam === "url_param"
+        ? sourceParam
+        : undefined;
+    const nameParam = params?.get("name")?.trim() || undefined;
+
+    void loadDrugInformation(cuiToLoad, {
+      namespace,
+      source,
+      name: nameParam,
+    });
+
+    return () => {
+      detailControllerRef.current?.abort();
+    };
   }, [initialRxNormCui]);
+
+  function isAbortError(value: unknown): boolean {
+    return (
+      (value instanceof DOMException && value.name === "AbortError") ||
+      (value instanceof Error && value.name === "AbortError")
+    );
+  }
 
   async function loadDrugInformation(
     rxNormCui: string,
@@ -55,11 +93,23 @@ export default function DrugInformationPage({
       name?: string;
     },
   ) {
+    detailControllerRef.current?.abort();
+    const controller = new AbortController();
+    detailControllerRef.current = controller;
+    const requestId = ++detailRequestIdRef.current;
+
     try {
       setLoadingDetails(true);
       setError(null);
 
-      const information = await getDrugInformation(rxNormCui, provenance);
+      const information = await getDrugInformation(rxNormCui, {
+        ...provenance,
+        signal: controller.signal,
+      });
+
+      if (controller.signal.aborted || requestId !== detailRequestIdRef.current) {
+        return;
+      }
 
       setSelectedDrug(information);
       setQuery(information.displayName);
@@ -68,6 +118,29 @@ export default function DrugInformationPage({
       if (typeof window !== "undefined" && window.history) {
         const currentSearch = new URLSearchParams(window.location.search);
         currentSearch.set("cui", rxNormCui);
+        const resolvedNs =
+          provenance?.namespace === "rxcui" || provenance?.namespace === "rxaui"
+            ? provenance.namespace
+            : information.identifierNamespace === "rxcui" ||
+                information.identifierNamespace === "rxaui"
+              ? information.identifierNamespace
+              : undefined;
+        if (resolvedNs) {
+          currentSearch.set("namespace", resolvedNs);
+        } else {
+          currentSearch.delete("namespace");
+        }
+        if (provenance?.source) {
+          currentSearch.set("source", provenance.source);
+        } else {
+          currentSearch.delete("source");
+        }
+        const resolvedName = provenance?.name?.trim() || information.displayName?.trim();
+        if (resolvedName) {
+          currentSearch.set("name", resolvedName);
+        } else {
+          currentSearch.delete("name");
+        }
         window.history.replaceState(
           window.history.state,
           "",
@@ -75,6 +148,14 @@ export default function DrugInformationPage({
         );
       }
     } catch (loadError: unknown) {
+      if (
+        controller.signal.aborted ||
+        requestId !== detailRequestIdRef.current ||
+        isAbortError(loadError)
+      ) {
+        return;
+      }
+
       setSelectedDrug(null);
 
       if (loadError instanceof Error) {
@@ -83,7 +164,10 @@ export default function DrugInformationPage({
         setError("Detailed information is not currently available for this medication in the indexed AEGIS data.");
       }
     } finally {
-      setLoadingDetails(false);
+      if (!controller.signal.aborted && requestId === detailRequestIdRef.current) {
+        detailControllerRef.current = null;
+        setLoadingDetails(false);
+      }
     }
   }
 
@@ -93,6 +177,10 @@ export default function DrugInformationPage({
     const trimmed = query.trim();
 
     if (!trimmed) {
+      searchControllerRef.current?.abort();
+      detailControllerRef.current?.abort();
+      setLoadingSearch(false);
+      setLoadingDetails(false);
       setResults([]);
       setSelectedDrug(null);
       setSearchStarted(false);
@@ -100,10 +188,15 @@ export default function DrugInformationPage({
       return;
     }
 
+    detailControllerRef.current?.abort();
+    detailRequestIdRef.current++;
+    setLoadingDetails(false);
+
     searchControllerRef.current?.abort();
 
     const controller = new AbortController();
     searchControllerRef.current = controller;
+    const requestId = ++searchRequestIdRef.current;
 
     try {
       setLoadingSearch(true);
@@ -113,9 +206,17 @@ export default function DrugInformationPage({
 
       const medications = await searchDrugs(trimmed, controller.signal);
 
+      if (controller.signal.aborted || requestId !== searchRequestIdRef.current) {
+        return;
+      }
+
       setResults(medications);
     } catch (searchError: unknown) {
-      if (searchError instanceof Error && searchError.name === "AbortError") {
+      if (
+        controller.signal.aborted ||
+        requestId !== searchRequestIdRef.current ||
+        isAbortError(searchError)
+      ) {
         return;
       }
 
@@ -127,7 +228,8 @@ export default function DrugInformationPage({
 
       setResults([]);
     } finally {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && requestId === searchRequestIdRef.current) {
+        searchControllerRef.current = null;
         setLoadingSearch(false);
       }
     }
@@ -220,7 +322,7 @@ export default function DrugInformationPage({
             <div className="divide-y divide-[var(--egise-border)] overflow-hidden rounded-lg border border-[var(--egise-border)]">
               {results.map((drug) => (
                 <button
-                  key={drug._id || drug.rxNormCui}
+                  key={drug._id || getMedicationSelectionKey(drug)}
                   type="button"
                   onClick={() => handleSelectDrug(drug)}
                   className="flex w-full items-center justify-between gap-4 bg-[var(--egise-card)] px-4 py-3 text-left transition hover:bg-[var(--egise-card-hover)]"
@@ -297,6 +399,11 @@ export default function DrugInformationPage({
           selectedDrug.sideEffects ?? [];
         const precautionsList: (string | DrugEvidenceSection)[] =
           selectedDrug.precautions ?? [];
+        const contraindicationsList: (string | DrugEvidenceSection)[] =
+          selectedDrug.contraindications ?? [];
+        const matchSummary = selectedDrug.dailyMedMatchSummary;
+        const excludedLabelCount =
+          matchSummary?.excludedIncompatibleLabelCount ?? 0;
 
         return (
           <div className="space-y-5">
@@ -443,6 +550,12 @@ export default function DrugInformationPage({
                     Side effects information is not available in the indexed data.
                   </p>
 
+                  {excludedLabelCount > 0 && (
+                    <p className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                      {excludedLabelCount} DailyMed label(s) for a different route of administration were excluded to avoid mixing unrelated formulations.
+                    </p>
+                  )}
+
                   <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
                     Absence of indexed side effect listings does not imply that this medication is free of adverse effects. Always consult official drug labeling or a licensed healthcare provider.
                   </p>
@@ -483,8 +596,60 @@ export default function DrugInformationPage({
                     Precautions and warnings are not available in the indexed data.
                   </p>
 
+                  {excludedLabelCount > 0 && (
+                    <p className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                      {excludedLabelCount} DailyMed label(s) for a different route of administration were excluded to avoid mixing unrelated formulations.
+                    </p>
+                  )}
+
                   <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
                     Absence of precautions in this reference does not indicate that the medication has no warnings, contraindications, or required clinical monitoring.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Contraindications */}
+            <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-5 shadow-sm">
+              <SectionHeading title="Contraindications" />
+
+              {contraindicationsList.length > 0 ? (
+                <div className="mt-3 space-y-3">
+                  {contraindicationsList.map((item, idx) =>
+                    typeof item === "string" ? (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-3 text-xs leading-5 text-[var(--egise-text-secondary)]"
+                      >
+                        {item}
+                      </div>
+                    ) : (
+                      <EvidenceSectionCard
+                        key={`${item.setId || ""}-${item.title}-${idx}`}
+                        section={item}
+                        variant="contraindication"
+                      />
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] p-4">
+                  <p className="text-sm font-semibold text-[var(--egise-text)]">
+                    Contraindications Not Available
+                  </p>
+
+                  <p className="mt-1 text-xs leading-5 text-[var(--egise-text-secondary)]">
+                    Contraindications (DailyMed Section 4) are not available in the matched source labeling for this medication.
+                  </p>
+
+                  {excludedLabelCount > 0 && (
+                    <p className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                      {excludedLabelCount} DailyMed label(s) for a different route of administration were excluded to avoid mixing unrelated formulations.
+                    </p>
+                  )}
+
+                  <p className="mt-2 text-xs leading-5 text-[var(--egise-text-muted)]">
+                    Absence of contraindications in this reference does not indicate that this medication has no contraindications or is safe for every patient. Always consult official drug labeling or a licensed healthcare provider.
                   </p>
                 </div>
               )}
@@ -577,18 +742,18 @@ export default function DrugInformationPage({
 
               {sourceMetadata.length > 0 ? (
                 <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-left text-sm">
+                  <table className="w-full table-auto text-left text-xs sm:text-sm">
                     <thead>
                       <tr className="border-b border-[var(--egise-border)]">
-                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                        <th scope="col" className="px-2 py-2 font-semibold text-[var(--egise-text-secondary)] sm:px-3">
                           Source
                         </th>
 
-                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                        <th scope="col" className="px-2 py-2 font-semibold text-[var(--egise-text-secondary)] sm:px-3">
                           Version
                         </th>
 
-                        <th className="px-3 py-2 font-semibold text-[var(--egise-text-secondary)]">
+                        <th scope="col" className="px-2 py-2 font-semibold text-[var(--egise-text-secondary)] sm:px-3">
                           Retrieved
                         </th>
                       </tr>
@@ -600,15 +765,15 @@ export default function DrugInformationPage({
                           key={`${source.sourceName}-${source.retrievedAt}-${index}`}
                           className="border-b border-[var(--egise-border)] last:border-0"
                         >
-                          <td className="px-3 py-3 text-[var(--egise-text)]">
+                          <td className="px-2 py-2.5 align-top text-[var(--egise-text)] break-words sm:px-3 sm:py-3">
                             {source.sourceName}
                           </td>
 
-                          <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
+                          <td className="px-2 py-2.5 align-top text-[var(--egise-text-secondary)] break-words sm:px-3 sm:py-3">
                             {source.sourceVersion ?? "Information not available"}
                           </td>
 
-                          <td className="px-3 py-3 text-[var(--egise-text-secondary)]">
+                          <td className="px-2 py-2.5 align-top text-[var(--egise-text-secondary)] whitespace-nowrap sm:px-3 sm:py-3">
                             {formatDate(source.retrievedAt)}
                           </td>
                         </tr>
@@ -1023,11 +1188,13 @@ function EvidenceSectionCard({
   variant = "standard",
 }: {
   section: DrugEvidenceSection;
-  variant?: "standard" | "boxed";
+  variant?: "standard" | "boxed" | "contraindication";
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [showAllSources, setShowAllSources] = useState(false);
   const isBoxed = variant === "boxed" || Boolean(section.isBoxedWarning);
+  const isContraindication =
+    variant === "contraindication" || section.category === "contraindication";
   const isMonitoring = section.category === "monitoring";
   const hasBullets = Boolean(section.bullets && section.bullets.length > 0);
   const allSources = section.sources && section.sources.length > 0 ? section.sources : [];
@@ -1043,9 +1210,11 @@ function EvidenceSectionCard({
       className={`rounded-xl border p-4 transition ${
         isBoxed
           ? "border-amber-400/80 bg-amber-50/60 dark:border-amber-700/60 dark:bg-amber-950/20"
-          : isMonitoring
-            ? "border-blue-300/80 bg-blue-50/40 dark:border-blue-900/50 dark:bg-blue-950/15"
-            : "border-[var(--egise-border)] bg-[var(--egise-background)]"
+          : isContraindication
+            ? "border-rose-300/80 bg-rose-50/45 dark:border-rose-800/60 dark:bg-rose-950/20"
+            : isMonitoring
+              ? "border-blue-300/80 bg-blue-50/40 dark:border-blue-900/50 dark:bg-blue-950/15"
+              : "border-[var(--egise-border)] bg-[var(--egise-background)]"
       }`}
     >
       {/* Header */}
@@ -1054,6 +1223,11 @@ function EvidenceSectionCard({
           {isBoxed && (
             <span className="rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white dark:bg-amber-700">
               Boxed Warning
+            </span>
+          )}
+          {isContraindication && (
+            <span className="rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white dark:bg-rose-700">
+              Contraindication
             </span>
           )}
           {isMonitoring && (
@@ -1066,11 +1240,34 @@ function EvidenceSectionCard({
           </h3>
         </div>
 
-        {section.ingredientName && (
-          <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-xs font-semibold text-[var(--egise-primary)]">
-            Ingredient: {section.ingredientName}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {section.evidenceScope === "formulation_specific" && (
+            <span
+              className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-300"
+              title={section.formulationMatchReason}
+            >
+              Formulation-matched
+            </span>
+          )}
+          {section.evidenceScope === "ingredient_general" && (
+            <span
+              className="rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
+              title={section.formulationMatchReason}
+            >
+              General ingredient info
+            </span>
+          )}
+          {section.isCombinationLabel && (
+            <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">
+              Combo label
+            </span>
+          )}
+          {section.ingredientName && (
+            <span className="rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-xs font-semibold text-[var(--egise-primary)]">
+              Ingredient: {section.ingredientName}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Bullets or concise text */}
@@ -1112,15 +1309,15 @@ function EvidenceSectionCard({
       )}
 
       {/* Provenance & Source Label links */}
-      <div className="mt-3 border-t border-[var(--egise-border)] pt-2 text-[11px] text-[var(--egise-text-muted)]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="mt-3 min-w-0 border-t border-[var(--egise-border)] pt-2 text-[11px] text-[var(--egise-text-muted)]">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
             {allSources.length > 1 ? (
               <span className="font-medium text-[var(--egise-text)]">
                 Consolidated across {allSources.length} manufacturer labels
               </span>
             ) : primarySource.labelTitle ? (
-              <span className="truncate max-w-xs sm:max-w-md font-medium text-[var(--egise-text)]">
+              <span className="min-w-0 max-w-full break-words font-medium leading-snug text-[var(--egise-text)]">
                 Label: {primarySource.labelTitle}
               </span>
             ) : (

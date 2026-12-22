@@ -10,7 +10,7 @@ import type {
   HistoryRecord,
   Medication,
 } from "../frontend/src/types/index.js";
-import mongoose from "mongoose";
+import mongoose from "../backend/node_modules/mongoose/index.js";
 
 async function runPhase41GateTests(): Promise<void> {
   console.log("=================================================================");

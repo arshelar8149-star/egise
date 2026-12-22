@@ -93,10 +93,19 @@ export default function InteractionMatrix({
 
       {/* Table Container */}
       <div className="max-h-[560px] overflow-auto p-4 [scrollbar-gutter:stable]">
-        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+        <table
+          className="w-full min-w-[640px] border-collapse text-left text-xs"
+          aria-label="Pairwise medication interaction matrix"
+        >
+          <caption className="sr-only">
+            Pairwise comparison of selected medications showing DDInter severity classifications, TWOSIDES pharmacovigilance signals, unmapped concepts, or absence of indexed evidence.
+          </caption>
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-30 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+              <th
+                scope="col"
+                className="sticky left-0 top-0 z-30 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]"
+              >
                 Medication
               </th>
 
@@ -111,6 +120,7 @@ export default function InteractionMatrix({
                 return (
                   <th
                     key={colKey}
+                    scope="col"
                     className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
                   >
                     {colBrand.isIdentified && (
@@ -146,7 +156,10 @@ export default function InteractionMatrix({
                   className="border-b border-[var(--egise-border)] transition-colors hover:bg-[var(--egise-card-hover)]"
                 >
                   {/* Row Header */}
-                  <th className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]"
+                  >
                     {rowBrand.isIdentified && (
                       <div className="mb-0.5 truncate text-[10px] font-bold text-[var(--egise-primary)]">
                         {rowBrand.label}
@@ -185,38 +198,56 @@ export default function InteractionMatrix({
 
                     const ddinter = pairResult?.ddinterInteraction;
                     const twosides = pairResult?.interaction;
+                    const isUnmapped =
+                      pairResult?.lookupStatus === "unmapped_ingredient" ||
+                      Boolean(
+                        pairResult &&
+                          (!pairResult.firstMedicationIngredients?.length ||
+                            !pairResult.secondMedicationIngredients?.length),
+                      );
+                    const cellStatusLabel = isUnmapped
+                      ? "Unmapped concept"
+                      : ddinter?.level
+                        ? `DDInter ${ddinter.level}`
+                        : twosides
+                          ? "TWOSIDES pharmacovigilance signal"
+                          : "No supported evidence identified";
 
                     return (
                       <td
                         key={colKey}
-                        onClick={() => {
-                        if (pairResult) {
-                          onSelectPair(
-                            pairResult,
-                            rowMed,
-                            colMed,
-                          );
-                        }
-                      }}
-                      className="cursor-pointer p-2.5 text-center transition-colors hover:bg-[var(--egise-primary-soft)] active:scale-95"
-                    >
-                      <SeverityBadge
-                        type="combined"
-                        level={ddinter?.level}
-                        hasTwosides={Boolean(twosides)}
-                        isUnmapped={
-                          pairResult?.lookupStatus === "unmapped_ingredient" ||
-                          Boolean(
-                            pairResult &&
-                              (!pairResult.firstMedicationIngredients?.length ||
-                                !pairResult.secondMedicationIngredients?.length),
-                          )
-                        }
-                        size="sm"
-                        className="w-full justify-center py-1"
-                      />
-                    </td>
-                  );
+                        className="p-1.5 text-center"
+                      >
+                        {pairResult ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectPair(pairResult, rowMed, colMed)}
+                            aria-label={`View interaction evidence for ${rowGeneric} and ${colMed.name}: ${cellStatusLabel}`}
+                            className="flex w-full cursor-pointer items-center justify-center rounded-lg p-1 transition-colors hover:bg-[var(--egise-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] active:scale-95"
+                          >
+                            <SeverityBadge
+                              type="combined"
+                              level={ddinter?.level}
+                              hasTwosides={Boolean(twosides)}
+                              isUnmapped={isUnmapped}
+                              size="sm"
+                              className="w-full justify-center py-1"
+                            />
+                          </button>
+                        ) : (
+                          <div className="p-1">
+                            <SeverityBadge
+                              type="combined"
+                              level={undefined}
+                              hasTwosides={false}
+                              isUnmapped={false}
+                              size="sm"
+                              className="w-full justify-center py-1 opacity-75"
+                            />
+                          </div>
+                        )}
+                      </td>
+                    );
                 })}
               </tr>
               );
@@ -228,6 +259,7 @@ export default function InteractionMatrix({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--egise-border)] bg-[var(--egise-background)] px-5 py-3 text-xs text-[var(--egise-text-muted)]">
         <span>
           Select a cell to view the evidence and source links for that pair.
+          TWOSIDES PV signals represent statistical reporting associations and do not establish causality.
         </span>
 
         <span>

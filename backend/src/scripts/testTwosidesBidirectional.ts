@@ -8,13 +8,14 @@ import { DrugPairSummaryModel } from "../models/drugPairSummary.js";
 
 export async function runBidirectionalTwosidesTests(): Promise<void> {
   await connectToDatabase();
-  const db = mongoose.connection.db;
-  if (!db) throw new Error("Database handle not available.");
+  try {
+    const db = mongoose.connection.db;
+    if (!db) throw new Error("Database handle not available.");
 
-  console.info("\n=== TASK 2: BIDIRECTIONAL TWOSIDES REGRESSION TEST SUITE ===\n");
+    console.info("\n=== TASK 2: BIDIRECTIONAL TWOSIDES REGRESSION TEST SUITE ===\n");
 
-  const dpsCol = db.collection("drugpairsummaries");
-  const stagingDrugIngCol = db.collection("rxnormdrugingredients_staging");
+    const dpsCol = db.collection("drugpairsummaries");
+    const drugIngCol = db.collection("rxnormdrugingredients");
 
   // Helper simulating the exact bidirectional query logic implemented in interactionRoutes.ts
   const queryTwosidesBidirectional = async (cuiA: string, cuiB: string) => {
@@ -92,8 +93,8 @@ export async function runBidirectionalTwosidesTests(): Promise<void> {
   console.info("[Test 3/3] Simulating end-to-end interaction resolution on staging collections in forward and reverse orders...");
 
   const simulateResolution = async (drugIds: string[]) => {
-    // 1. Resolve drug -> ingredient mappings from staging
-    const mappings = await stagingDrugIngCol
+    // 1. Resolve drug -> ingredient mappings from promoted production collection
+    const mappings = await drugIngCol
       .find({ drugRxNormCui: { $in: drugIds }, isActive: true })
       .toArray();
 
@@ -172,7 +173,11 @@ export async function runBidirectionalTwosidesTests(): Promise<void> {
   console.info("  ✓ Test 3 Passed: Staging resolution correctly finds TWOSIDES signal in forward and reverse input orders, and preserves absent pair as undefined.");
 
   console.info("\nALL BIDIRECTIONAL TWOSIDES TESTS PASSED SUCCESSFULLY!\n");
-  await mongoose.disconnect();
+  } finally {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+  }
 }
 
 const isMain =

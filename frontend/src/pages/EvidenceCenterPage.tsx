@@ -1,10 +1,12 @@
+import { CANONICAL_QUESTION_DEFS } from "../lib/evidenceSources";
+
 export default function EvidenceCenterPage() {
   return (
     <div className="space-y-12">
       {/* Page Header */}
-      <div>
+      <header>
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)]" />
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--egise-primary)]" />
 
           <p className="text-xs font-bold uppercase tracking-widest text-[var(--egise-primary)]">
             Evidence Sources
@@ -19,22 +21,31 @@ export default function EvidenceCenterPage() {
           Explore the evidence sources used by AEGIS to identify and explain
           potential drug interactions.
         </p>
-      </div>
+      </header>
 
       {/* Comparative Matrix of Data Sources */}
-      <div className="space-y-4 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-sm">
-        <h3 className="text-base font-bold text-[var(--egise-text)]">
+      <section
+        aria-labelledby="evidence-sources-matrix-heading"
+        className="space-y-4 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-sm"
+      >
+        <h2
+          id="evidence-sources-matrix-heading"
+          className="text-base font-bold text-[var(--egise-text)]"
+        >
           Evidence Sources
-        </h3>
+        </h2>
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+            <caption className="sr-only">
+              Comparative overview of evidence sources used by AEGIS
+            </caption>
             <thead>
               <tr className="border-b border-[var(--egise-border)] font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
-                <th className="py-3 pr-4">Source</th>
-                <th className="px-4 py-3">Purpose</th>
-                <th className="px-4 py-3">Evidence</th>
-                <th className="px-4 py-3">How to interpret it</th>
+                <th scope="col" className="py-3 pr-4">Source</th>
+                <th scope="col" className="px-4 py-3">Purpose</th>
+                <th scope="col" className="px-4 py-3">Evidence</th>
+                <th scope="col" className="px-4 py-3">How to interpret it</th>
               </tr>
             </thead>
 
@@ -99,7 +110,67 @@ export default function EvidenceCenterPage() {
 
               <tr>
                 <td className="py-3.5 pr-4 font-bold text-indigo-700 dark:text-indigo-300">
-                  Clinical Explanations
+                  FDA DailyMed (SPL)
+                </td>
+
+                <td className="px-4 py-3.5">
+                  Drug-label evidence
+                </td>
+
+                <td className="px-4 py-3.5">
+                  Official FDA package inserts
+                </td>
+
+                <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
+                  Provides label-grounded drug-interaction statements and
+                  section traceability for structured nine-question answers
+                  (Q1–Q9).
+                </td>
+              </tr>
+
+              <tr>
+                <td className="py-3.5 pr-4 font-bold text-teal-700 dark:text-teal-300">
+                  NLM RxClass
+                </td>
+
+                <td className="px-4 py-3.5">
+                  Therapeutic classifications
+                </td>
+
+                <td className="px-4 py-3.5">
+                  FDA EPC, VA, MED-RT (MOA/PE)
+                </td>
+
+                <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
+                  Maps canonical RxNorm ingredients to approved public-domain
+                  pharmacologic and therapeutic classes. SNOMED CT and WHO ATC
+                  are excluded.
+                </td>
+              </tr>
+
+              <tr>
+                <td className="py-3.5 pr-4 font-bold text-rose-700 dark:text-rose-300">
+                  Duplicate Active Ingredient Check
+                </td>
+
+                <td className="px-4 py-3.5">
+                  Exact ingredient overlap
+                </td>
+
+                <td className="px-4 py-3.5">
+                  Canonical RxNorm CUIs
+                </td>
+
+                <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
+                  Flags two or more medications in the regimen that share the
+                  exact same active ingredient (including combination products).
+                  Therapeutic-class overlap is not included.
+                </td>
+              </tr>
+
+              <tr>
+                <td className="py-3.5 pr-4 font-bold text-indigo-700 dark:text-indigo-300">
+                  Clinical Explanations (Q1–Q9)
                 </td>
 
                 <td className="px-4 py-3.5">
@@ -107,21 +178,22 @@ export default function EvidenceCenterPage() {
                 </td>
 
                 <td className="px-4 py-3.5">
-                  Structured guidance
+                  Nine-question structured guidance
                 </td>
 
                 <td className="px-4 py-3.5 text-[var(--egise-text-muted)]">
-                  Explains what an interaction may mean and what evidence
-                  supports it.
+                  Presents exactly nine standardized questions (Q1–Q9), with
+                  symptoms, effects, and warning signs combined in Q5 and all
+                  citations consolidated in Evidence &amp; Sources.
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
       {/* Deep Dives */}
-      <div className="grid gap-8 lg:grid-cols-2">
+      <section aria-label="Evidence source methodology details" className="grid gap-8 lg:grid-cols-2">
         {/* RxNorm Deep Dive */}
         <div className="space-y-3 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6">
           <div className="flex items-center gap-2.5">
@@ -263,47 +335,73 @@ export default function EvidenceCenterPage() {
             </div>
 
             <h4 className="text-base font-bold text-[var(--egise-text)]">
-              4. Evidence-Backed Clinical Explanations
+              4. Evidence-Backed Nine-Question Explanations (Q1–Q9)
             </h4>
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
-            AEGIS provides structured explanations to help students understand
-            what an interaction may mean and what evidence supports it.
+            AEGIS presents exactly nine standardized questions for every drug
+            pair. Symptoms, effects, and warning signs are combined in Q5, with
+            all citations grouped in one consolidated Evidence &amp; Sources
+            section rather than per-question footers.
           </p>
 
-          <ul className="list-disc space-y-1 pl-4 text-xs text-[var(--egise-text-secondary)]">
-            <li>
-              <strong className="text-[var(--egise-text)]">
-                What may happen:
-              </strong>{" "}
-              Concrete physiological effect (e.g. enhanced platelet
-              inhibition).
-            </li>
-
-            <li>
-              <strong className="text-[var(--egise-text)]">
-                Why it matters:
-              </strong>{" "}
-              Clinical impact and pathophysiological mechanism.
-            </li>
-
-            <li>
-              <strong className="text-[var(--egise-text)]">
-                What to watch for:
-              </strong>{" "}
-              Key signs, laboratory biomarkers, and patient complaints.
-            </li>
-
-            <li>
-              <strong className="text-[var(--egise-text)]">
-                What to do:
-              </strong>{" "}
-              Evidence-based monitoring or alternative therapeutic avenues.
-            </li>
-          </ul>
+          <ol className="list-decimal space-y-1 pl-4 text-xs text-[var(--egise-text-secondary)]">
+            {CANONICAL_QUESTION_DEFS.map((q) => (
+              <li key={q.key}>
+                <strong className="text-[var(--egise-text)]">{q.label}</strong>
+              </li>
+            ))}
+          </ol>
         </div>
-      </div>
+
+        {/* DailyMed & RxClass Deep Dive */}
+        <div className="space-y-3 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/30 dark:text-teal-300">
+              <span className="text-xs font-bold">DM</span>
+            </div>
+
+            <h4 className="text-base font-bold text-[var(--egise-text)]">
+              5. FDA DailyMed &amp; NLM RxClass
+            </h4>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
+            Structured package-insert excerpts from FDA DailyMed ground
+            drug-interaction statements with traceable SPL sections, while NLM
+            RxClass supplies approved public-domain therapeutic classifications
+            (FDA EPC, VA, and MED-RT MOA/PE) joined by canonical RxNorm
+            ingredient CUI.
+          </p>
+
+          <p className="text-xs leading-relaxed text-[var(--egise-text-muted)]">
+            This product uses publicly available data courtesy of the U.S.
+            National Library of Medicine (NLM), National Institutes of Health,
+            Department of Health and Human Services.
+          </p>
+        </div>
+
+        {/* Duplicate Active Ingredient Detection Deep Dive */}
+        <div className="space-y-3 rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
+              <span className="text-xs font-bold">DUP</span>
+            </div>
+
+            <h4 className="text-base font-bold text-[var(--egise-text)]">
+              6. Duplicate Active Ingredient Detection
+            </h4>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--egise-text-secondary)]">
+            Flags exact active-ingredient duplication across single- and
+            multi-ingredient medications using canonical RxNorm ingredient CUIs
+            so overlapping brand, generic, or combination products are surfaced
+            clearly. Therapeutic-class overlap is not included.
+          </p>
+        </div>
+      </section>
     </div>
   );
 }

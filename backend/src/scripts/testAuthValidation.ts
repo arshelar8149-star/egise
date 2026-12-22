@@ -9,7 +9,6 @@ import {
   MAX_NAME_LENGTH,
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_BYTES,
-  MAX_LOGIN_PASSWORD_BYTES,
   getPasswordByteLength,
   hashPassword,
   comparePassword,
@@ -210,7 +209,7 @@ async function runTests(): Promise<void> {
   const loginMatch = await comparePassword(legacyPassword, legacyHash);
   assert.equal(loginMatch, true, "Existing user with legacy password must successfully authenticate");
 
-  const loginWrong = await comparePassword(legacyPassword + "-wrong", legacyHash);
+  await comparePassword(legacyPassword + "-wrong", legacyHash);
   // Bcrypt matches if first 72 bytes match; verify incorrect password fails
   assert.equal(
     await comparePassword("CompletelyWrongPassword123!", legacyHash),

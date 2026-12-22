@@ -5,6 +5,7 @@ type ModalProps = {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  subheader?: ReactNode;
   children: ReactNode;
   maxWidth?: "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl";
 };
@@ -21,6 +22,7 @@ export default function Modal({
   onClose,
   title,
   subtitle,
+  subheader,
   children,
   maxWidth = "3xl",
 }: ModalProps) {
@@ -260,6 +262,9 @@ export default function Modal({
             </svg>
           </button>
         </div>
+
+        {/* Optional fixed non-scrolling subheader (e.g. section quick-jump nav) */}
+        {subheader}
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto bg-[var(--egise-background)] px-4 py-4 sm:px-6 sm:py-5 text-[var(--egise-text-secondary)]">

@@ -107,6 +107,7 @@ export default function App() {
   const [regimenNotice, setRegimenNotice] = useState<string | null>(null);
   const analysisRequestIdRef = useRef(0);
   const analysisAbortControllerRef = useRef<AbortController | null>(null);
+  const wasAuthenticatedRef = useRef(false);
 
   function cancelInFlightAnalysis() {
     analysisRequestIdRef.current++;
@@ -159,7 +160,7 @@ export default function App() {
 
   // Listen to browser Back/Forward (popstate)
   useEffect(() => {
-    function handlePopState(event: PopStateEvent) {
+    function handlePopState() {
       const parsed = parsePathToView(window.location.pathname);
       // Synchronize view state from popstate event without pushing a new history entry
       setCurrentView(parsed.view);
@@ -178,6 +179,24 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
+
+  // Clear authenticated session UI and sessionStorage on logout or 401 expiry
+  // without touching unrelated preferences such as localStorage theme.
+  useEffect(() => {
+    if (isAuthenticated) {
+      wasAuthenticatedRef.current = true;
+      return;
+    }
+
+    if (!isAuthLoading && wasAuthenticatedRef.current) {
+      wasAuthenticatedRef.current = false;
+      cancelInFlightAnalysis();
+      setSelectedMedications([]);
+      invalidateAnalysisState();
+      setAnalysisError(null);
+      clearRegimenSession();
+    }
+  }, [isAuthenticated, isAuthLoading]);
 
   // Protected route guardian: redirect unauthenticated visitors from protected views using replaceState
   useEffect(() => {
@@ -478,6 +497,7 @@ export default function App() {
               selectedMedications={resultsMedications}
               pairResults={pairResults}
               twosidesCount={interactionResults.length}
+              duplicateIngredients={duplicateIngredients}
               hasAnalyzed={hasAnalyzed}
               onNavigate={handleNavigate}
             />

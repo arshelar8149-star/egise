@@ -74,7 +74,7 @@ function createMockIngredientDb(params: {
   const prodBulkWrites: Array<Array<Record<string, unknown>>> = [];
 
   const makeCol = (
-    name: IngredientTargetCollectionName,
+    _name: IngredientTargetCollectionName,
     rows: Array<Record<string, unknown>>,
     writeLog: Array<Array<Record<string, unknown>>>,
   ): ImportIngredientsCollectionLike => ({
