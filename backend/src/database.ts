@@ -10,7 +10,9 @@ export async function connectToDatabase(): Promise<void> {
   }
 
   try {
-    await mongoose.connect(mongoUri);
+    await mongoose.connect(mongoUri, {
+      autoIndex: false,
+    });
 
     console.info("Connected to MongoDB.");
   } catch (error) {

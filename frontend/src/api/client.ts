@@ -1,5 +1,50 @@
 import { getStoredToken } from "../lib/authStorage";
-import { getApiBaseUrl } from "../lib/utils";
+import { getApiBaseUrl, getMedicationSelectionKey } from "../lib/utils";
+
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let unauthorizedFiredForToken: string | null = null;
+
+/**
+ * Registers the callback invoked when an authenticated API call receives HTTP 401
+ * for the currently stored bearer token.
+ */
+export function setUnauthorizedHandler(
+  handler: UnauthorizedHandler | null,
+): void {
+  unauthorizedHandler = handler;
+  if (!handler) {
+    unauthorizedFiredForToken = null;
+  }
+}
+
+/**
+ * Resets single-shot 401 notification tracking (e.g., on login, register, or logout).
+ */
+export function resetUnauthorizedNotification(): void {
+  unauthorizedFiredForToken = null;
+}
+
+/**
+ * Notifies the auth layer once per active token when a protected request fails with 401.
+ * Never triggers for unauthenticated requests, stale tokens from an earlier session,
+ * or non-401 failures (5xx, network errors, validation errors).
+ */
+export function notifyUnauthorizedResponse(tokenUsed?: string | null): void {
+  if (!tokenUsed) {
+    return;
+  }
+  const currentStored = getStoredToken();
+  if (!currentStored || tokenUsed !== currentStored) {
+    return;
+  }
+  if (unauthorizedFiredForToken === tokenUsed) {
+    return;
+  }
+  unauthorizedFiredForToken = tokenUsed;
+  unauthorizedHandler?.();
+}
 import type {
   AnalysisResponse,
   AuthResponse,
@@ -7,8 +52,12 @@ import type {
   DosageFormCategory,
   DrugSearchResult,
   HistoryRecord,
+  IdentifierNamespace,
+  IdentifierSource,
   LoginCredentials,
+  MappingDiagnostics,
   MeResponse,
+  Medication,
   PaginatedHistoryResponse,
   RegisterData,
   SaveHistoryResponse,
@@ -31,6 +80,13 @@ export type DrugClassificationItem = {
   system: string;
   code?: string;
   sourceUrl?: string;
+  classType?: "EPC" | "MOA" | "PE" | "VA";
+  sourceName?: string;
+  rela?: string;
+  ingredientRxNormCui?: string;
+  ingredientName?: string;
+  sourceVersion?: string;
+  attribution?: string;
 };
 
 export type EvidenceSourceReference = {
@@ -52,8 +108,25 @@ export type DrugEvidenceSection = {
   sourceName?: string;
   sourceUrl?: string;
   isBoxedWarning?: boolean;
-  category?: "boxed" | "precaution" | "monitoring" | "adverse-reaction";
+  category?: "boxed" | "precaution" | "monitoring" | "adverse-reaction" | "contraindication";
   sources?: EvidenceSourceReference[];
+  evidenceScope?: "formulation_specific" | "ingredient_general";
+  labelRoute?: string;
+  labelDosageForm?: string;
+  formulationMatchReason?: string;
+  isCombinationLabel?: boolean;
+  retrievalMode?: "cached" | "live";
+};
+
+export type DailyMedMatchSummary = {
+  matchedLabelCount: number;
+  formulationSpecificLabelCount: number;
+  generalIngredientLabelCount: number;
+  excludedIncompatibleLabelCount: number;
+  retrievalSources: Array<"cached" | "live">;
+  selectedDrugRoute?: string;
+  selectedDrugDosageForm?: string;
+  excludedReasons?: string[];
 };
 
 export type DrugInformation = {
@@ -63,14 +136,19 @@ export type DrugInformation = {
   synonyms: string[];
   classification?: string | string[];
   classifications?: DrugClassificationItem[];
+  classificationAttribution?: string;
   sideEffects?: (string | DrugEvidenceSection)[];
   precautions?: (string | DrugEvidenceSection)[];
+  contraindications?: (string | DrugEvidenceSection)[];
+  dailyMedMatchSummary?: DailyMedMatchSummary;
   activeIngredients?: Array<{
     rxNormCui: string;
     ingredientName: string;
   }>;
   rxNormCui?: string;
   rxAui?: string;
+  canonicalRxNormCui?: string;
+  identifierNamespace?: IdentifierNamespace;
   dosageForm?: string;
   dosageFormCategory?: DosageFormCategory;
   route?: string;
@@ -88,6 +166,7 @@ export type DrugInformation = {
     sourceLastUpdatedAt?: string;
   }[];
   isActive?: boolean;
+  mappingDiagnostics?: MappingDiagnostics;
 };
 
 export async function searchDrugs(
@@ -140,6 +219,12 @@ export async function searchDrugs(
 
 export async function getDrugInformation(
   rxNormCui: string,
+  options?: {
+    namespace?: IdentifierNamespace;
+    source?: IdentifierSource;
+    name?: string;
+    signal?: AbortSignal;
+  },
 ): Promise<DrugInformation> {
   const trimmed = rxNormCui.trim();
 
@@ -148,10 +233,22 @@ export async function getDrugInformation(
   }
 
   const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/api/drugs/${encodeURIComponent(trimmed)}`;
+  const params = new URLSearchParams();
+  if (options?.namespace && options.namespace !== "unknown") {
+    params.set("namespace", options.namespace);
+  }
+  if (options?.source) {
+    params.set("source", options.source);
+  }
+  if (options?.name) {
+    params.set("name", options.name);
+  }
+  const querySuffix = params.toString() ? `?${params.toString()}` : "";
+  const url = `${baseUrl}/api/drugs/${encodeURIComponent(trimmed)}${querySuffix}`;
 
   try {
     const response = await fetch(url, {
+      signal: options?.signal,
       headers: {
         Accept: "application/json",
       },
@@ -175,6 +272,12 @@ export async function getDrugInformation(
 
     return (await response.json()) as DrugInformation;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -187,8 +290,13 @@ export async function getDrugInformation(
   }
 }
 
+export const INTERACTION_CHECK_TIMEOUT_MS = 60_000;
+
 export async function checkInteractions(
   rxNormCuis: string[],
+  medications?: Medication[],
+  signal?: AbortSignal,
+  timeoutMs: number = INTERACTION_CHECK_TIMEOUT_MS,
 ): Promise<AnalysisResponse> {
   if (!rxNormCuis || rxNormCuis.length < 2) {
     throw new ApiError(
@@ -199,6 +307,55 @@ export async function checkInteractions(
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}/api/interactions/check`;
 
+  const requestBody: {
+    rxNormCuis: string[];
+    medications?: Array<{
+      rxNormCui: string;
+      rxAui?: string;
+      identifierNamespace?: IdentifierNamespace;
+      identifierSource?: IdentifierSource;
+      name?: string;
+      conceptType?: "SCD" | "SBD";
+      selectedBrand?: string;
+      sbdRxNormCui?: string;
+      scdRxNormCui?: string;
+      selectionKey?: string;
+    }>;
+  } = { rxNormCuis };
+
+  if (Array.isArray(medications) && medications.length > 0) {
+    requestBody.medications = medications.map((m) => ({
+      rxNormCui: m.rxNormCui,
+      rxAui: m.rxAui,
+      identifierNamespace: m.identifierNamespace,
+      identifierSource: m.identifierSource,
+      name: m.name,
+      conceptType: m.conceptType,
+      selectedBrand: m.selectedBrand,
+      sbdRxNormCui: m.sbdRxNormCui,
+      scdRxNormCui: m.scdRxNormCui,
+      selectionKey: getMedicationSelectionKey(m),
+    }));
+  }
+
+  const combinedController = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => combinedController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      combinedController.abort();
+    } else {
+      signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timeoutHandle =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          combinedController.abort();
+        }, timeoutMs)
+      : undefined;
+
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -206,7 +363,8 @@ export async function checkInteractions(
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      body: JSON.stringify({ rxNormCuis }),
+      body: JSON.stringify(requestBody),
+      signal: combinedController.signal,
     });
 
     if (!response.ok) {
@@ -229,6 +387,19 @@ export async function checkInteractions(
 
     return data;
   } catch (error: unknown) {
+    if (timedOut) {
+      const timeoutSec = Math.round(timeoutMs / 1000);
+      throw new ApiError(
+        `Analysis timed out after ${timeoutSec} seconds. The server may be waking up or processing a large regimen — please retry or split combination products into smaller groups.`,
+        408,
+      );
+    }
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -238,6 +409,13 @@ export async function checkInteractions(
     throw new ApiError(
       "Unable to complete interaction analysis. Please ensure the backend server and database are running.",
     );
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
+    }
+    if (signal) {
+      signal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 
@@ -283,6 +461,12 @@ export async function registerApi(data: RegisterData): Promise<AuthResponse> {
 
     return (await response.json()) as AuthResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -322,6 +506,12 @@ export async function loginApi(credentials: LoginCredentials): Promise<AuthRespo
 
     return (await response.json()) as AuthResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -346,6 +536,9 @@ export async function getMeApi(token: string): Promise<MeResponse> {
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(token);
+      }
       let errorMessage = "Failed to authenticate session.";
       try {
         const errorJson = await response.json();
@@ -360,6 +553,12 @@ export async function getMeApi(token: string): Promise<MeResponse> {
 
     return (await response.json()) as MeResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -396,6 +595,9 @@ export async function updateProfileApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to update profile.";
       try {
         const errorJson = await response.json();
@@ -410,6 +612,12 @@ export async function updateProfileApi(
 
     return (await response.json()) as UpdateProfileResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -448,6 +656,9 @@ export async function saveHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Failed to save interaction history.";
       try {
         const errorJson = await response.json();
@@ -462,6 +673,12 @@ export async function saveHistoryApi(
 
     return (await response.json()) as SaveHistoryResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -476,6 +693,7 @@ export async function getHistoryApi(
   page = 1,
   limit = 10,
   token?: string,
+  signal?: AbortSignal,
 ): Promise<PaginatedHistoryResponse> {
   const authToken = token || getStoredToken();
 
@@ -492,6 +710,7 @@ export async function getHistoryApi(
   try {
     const response = await fetch(url, {
       method: "GET",
+      signal,
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${authToken}`,
@@ -499,6 +718,9 @@ export async function getHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to retrieve interaction history.";
       try {
         const errorJson = await response.json();
@@ -513,6 +735,12 @@ export async function getHistoryApi(
 
     return (await response.json()) as PaginatedHistoryResponse;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -553,6 +781,9 @@ export async function getHistoryRecordApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to retrieve interaction history record.";
       try {
         const errorJson = await response.json();
@@ -567,6 +798,12 @@ export async function getHistoryRecordApi(
 
     return (await response.json()) as HistoryRecord;
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }
@@ -607,6 +844,9 @@ export async function deleteHistoryApi(
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorizedResponse(authToken);
+      }
       let errorMessage = "Unable to delete interaction history record.";
       try {
         const errorJson = await response.json();
@@ -621,6 +861,12 @@ export async function deleteHistoryApi(
 
     return (await response.json()) as { message: string };
   } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
     if (error instanceof ApiError) {
       throw error;
     }

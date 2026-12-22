@@ -6,12 +6,21 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getMeApi, loginApi, registerApi, updateProfileApi } from "../api/client";
+import {
+  ApiError,
+  getMeApi,
+  loginApi,
+  registerApi,
+  resetUnauthorizedNotification,
+  setUnauthorizedHandler,
+  updateProfileApi,
+} from "../api/client";
 import {
   getStoredToken,
   removeStoredToken,
   setStoredToken,
 } from "../lib/authStorage";
+import { clearRegimenSession } from "../lib/navigation";
 import type {
   AuthContextValue,
   AuthUser,
@@ -26,6 +35,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const clearAuthSession = useCallback((): void => {
+    removeStoredToken();
+    clearRegimenSession();
+    resetUnauthorizedNotification();
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearAuthSession();
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearAuthSession]);
+
   // Restore authenticated session on application mount
   const restoreSession = useCallback(async () => {
     const token = getStoredToken();
@@ -39,14 +64,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getMeApi(token);
       setUser(response.user);
-    } catch {
-      // Invalid or expired token: clear stored credentials gracefully
-      removeStoredToken();
-      setUser(null);
+    } catch (error) {
+      // Only clear stored credentials on explicit auth rejection (401/403);
+      // preserve token across transient offline/5xx/cold-start failures.
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        clearAuthSession();
+      }
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [clearAuthSession]);
 
   useEffect(() => {
     void restoreSession();
@@ -54,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (credentials: LoginCredentials): Promise<void> => {
     const response = await loginApi(credentials);
+    resetUnauthorizedNotification();
     if (response.token) {
       setStoredToken(response.token);
     }
@@ -62,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(async (data: RegisterData): Promise<void> => {
     const response = await registerApi(data);
+    resetUnauthorizedNotification();
     if (response.token) {
       setStoredToken(response.token);
     }
@@ -69,9 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback((): void => {
-    removeStoredToken();
-    setUser(null);
-  }, []);
+    clearAuthSession();
+  }, [clearAuthSession]);
 
   const refreshUser = useCallback(async (): Promise<void> => {
     const token = getStoredToken();
@@ -83,11 +114,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getMeApi(token);
       setUser(response.user);
-    } catch {
-      removeStoredToken();
-      setUser(null);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        clearAuthSession();
+      }
     }
-  }, []);
+  }, [clearAuthSession]);
 
   const updateProfile = useCallback(
     async (data: UpdateProfileData): Promise<void> => {

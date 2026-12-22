@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { checkInteractions, saveHistoryApi } from "./api/client";
 import { useAuth } from "./context/AuthContext";
+import { getMedicationSelectionKey } from "./lib/utils";
 import {
   buildHistoryPayload,
   mapHistoryMedicationToMedication,
@@ -32,6 +33,7 @@ import ResultsPage from "./pages/ResultsPage";
 import SignupPage from "./pages/SignupPage";
 import type {
   ActiveView,
+  DuplicateIngredientFinding,
   HistoryRecord,
   InteractionResult,
   Medication,
@@ -72,26 +74,55 @@ export default function App() {
   );
 
   const initialResults = loadResultsSession();
+  const hasHydratedResults = Boolean(
+    initialResults?.hasAnalyzed &&
+      Array.isArray(initialResults.analyzedMedications) &&
+      initialResults.analyzedMedications.length >= 2 &&
+      initialResults.pairResults.length > 0,
+  );
+
+  const [analyzedMedications, setAnalyzedMedications] = useState<Medication[]>(
+    () => (hasHydratedResults ? initialResults?.analyzedMedications ?? [] : []),
+  );
 
   const [pairResults, setPairResults] = useState<PairResult[]>(
-    () => initialResults?.pairResults ?? [],
+    () => (hasHydratedResults ? initialResults?.pairResults ?? [] : []),
   );
 
   const [interactionResults, setInteractionResults] = useState<
     InteractionResult[]
-  >(() => initialResults?.interactionResults ?? []);
+  >(() => (hasHydratedResults ? initialResults?.interactionResults ?? [] : []));
+
+  const [duplicateIngredients, setDuplicateIngredients] = useState<
+    DuplicateIngredientFinding[]
+  >(() =>
+    hasHydratedResults ? initialResults?.duplicateIngredients ?? [] : [],
+  );
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [hasAnalyzed, setHasAnalyzed] = useState<boolean>(
-    () => initialResults?.hasAnalyzed ?? false,
+    () => hasHydratedResults,
   );
   const [regimenNotice, setRegimenNotice] = useState<string | null>(null);
   const analysisRequestIdRef = useRef(0);
+  const analysisAbortControllerRef = useRef<AbortController | null>(null);
+  const wasAuthenticatedRef = useRef(false);
+
+  function cancelInFlightAnalysis() {
+    analysisRequestIdRef.current++;
+    if (analysisAbortControllerRef.current) {
+      analysisAbortControllerRef.current.abort();
+      analysisAbortControllerRef.current = null;
+    }
+    setIsAnalyzing(false);
+  }
 
   function invalidateAnalysisState(notice?: string) {
+    setAnalyzedMedications([]);
     setPairResults([]);
     setInteractionResults([]);
+    setDuplicateIngredients([]);
     setHasAnalyzed(false);
     clearResultsSession();
     setRegimenNotice(notice ?? null);
@@ -129,7 +160,7 @@ export default function App() {
 
   // Listen to browser Back/Forward (popstate)
   useEffect(() => {
-    function handlePopState(event: PopStateEvent) {
+    function handlePopState() {
       const parsed = parsePathToView(window.location.pathname);
       // Synchronize view state from popstate event without pushing a new history entry
       setCurrentView(parsed.view);
@@ -148,6 +179,24 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
+
+  // Clear authenticated session UI and sessionStorage on logout or 401 expiry
+  // without touching unrelated preferences such as localStorage theme.
+  useEffect(() => {
+    if (isAuthenticated) {
+      wasAuthenticatedRef.current = true;
+      return;
+    }
+
+    if (!isAuthLoading && wasAuthenticatedRef.current) {
+      wasAuthenticatedRef.current = false;
+      cancelInFlightAnalysis();
+      setSelectedMedications([]);
+      invalidateAnalysisState();
+      setAnalysisError(null);
+      clearRegimenSession();
+    }
+  }, [isAuthenticated, isAuthLoading]);
 
   // Protected route guardian: redirect unauthenticated visitors from protected views using replaceState
   useEffect(() => {
@@ -187,7 +236,12 @@ export default function App() {
   }
 
   function handleSelectMedication(medication: Medication) {
-    if (selectedMedications.some((m) => m.rxNormCui === medication.rxNormCui)) {
+    const incomingKey = getMedicationSelectionKey(medication);
+    if (
+      selectedMedications.some(
+        (m) => getMedicationSelectionKey(m) === incomingKey,
+      )
+    ) {
       return;
     }
 
@@ -200,15 +254,26 @@ export default function App() {
       );
     }
     setAnalysisError(null);
-    analysisRequestIdRef.current++;
+    cancelInFlightAnalysis();
   }
 
-  function handleRemoveMedication(rxNormCui: string) {
-    if (!selectedMedications.some((m) => m.rxNormCui === rxNormCui)) {
+  function handleRemoveMedication(rxNormCuiOrKey: string) {
+    const matchesBySelectionKey = selectedMedications.some(
+      (m) => getMedicationSelectionKey(m) === rxNormCuiOrKey,
+    );
+    const exists = matchesBySelectionKey
+      ? true
+      : selectedMedications.some((m) => m.rxNormCui === rxNormCuiOrKey);
+
+    if (!exists) {
       return;
     }
 
-    const updated = selectedMedications.filter((m) => m.rxNormCui !== rxNormCui);
+    const updated = matchesBySelectionKey
+      ? selectedMedications.filter(
+          (m) => getMedicationSelectionKey(m) !== rxNormCuiOrKey,
+        )
+      : selectedMedications.filter((m) => m.rxNormCui !== rxNormCuiOrKey);
     setSelectedMedications(updated);
 
     if (hasAnalyzed || pairResults.length > 0) {
@@ -217,7 +282,7 @@ export default function App() {
       );
     }
     setAnalysisError(null);
-    analysisRequestIdRef.current++;
+    cancelInFlightAnalysis();
   }
 
   function handleClearAll() {
@@ -225,7 +290,7 @@ export default function App() {
     invalidateAnalysisState();
     setAnalysisError(null);
     clearRegimenSession();
-    analysisRequestIdRef.current++;
+    cancelInFlightAnalysis();
   }
 
   function handleReplay(record: HistoryRecord) {
@@ -236,7 +301,7 @@ export default function App() {
     invalidateAnalysisState();
     setAnalysisError(null);
     handleNavigate("analyzer");
-    analysisRequestIdRef.current++;
+    cancelInFlightAnalysis();
   }
 
   async function handleAnalyze() {
@@ -247,7 +312,10 @@ export default function App() {
       return;
     }
 
+    cancelInFlightAnalysis();
     const currentRequestId = ++analysisRequestIdRef.current;
+    const abortController = new AbortController();
+    analysisAbortControllerRef.current = abortController;
     const requestedCuis = selectedMedications.map((m) => m.rxNormCui);
     const requestedMeds = [...selectedMedications];
 
@@ -256,7 +324,11 @@ export default function App() {
       setAnalysisError(null);
       setRegimenNotice(null);
 
-      const data = await checkInteractions(requestedCuis);
+      const data = await checkInteractions(
+        requestedCuis,
+        requestedMeds,
+        abortController.signal,
+      );
 
       if (currentRequestId !== analysisRequestIdRef.current) {
         return;
@@ -264,13 +336,22 @@ export default function App() {
 
       const nextPairs = data.pairResults ?? [];
       const nextInteractions = data.interactions ?? [];
+      const nextDuplicateIngredients = data.duplicateIngredients ?? [];
 
+      setAnalyzedMedications(requestedMeds);
       setPairResults(nextPairs);
       setInteractionResults(nextInteractions);
+      setDuplicateIngredients(nextDuplicateIngredients);
       setHasAnalyzed(true);
 
-      // Persist active analysis to sessionStorage
-      saveResultsSession(nextPairs, nextInteractions, true);
+      // Persist active analysis and its analyzed medication snapshot to sessionStorage
+      saveResultsSession(
+        nextPairs,
+        nextInteractions,
+        true,
+        nextDuplicateIngredients,
+        requestedMeds,
+      );
 
       handleNavigate("results");
 
@@ -292,12 +373,17 @@ export default function App() {
         }
       }
     } catch (error: unknown) {
-      if (currentRequestId !== analysisRequestIdRef.current) {
+      if (
+        currentRequestId !== analysisRequestIdRef.current ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
         return;
       }
 
+      setAnalyzedMedications([]);
       setPairResults([]);
       setInteractionResults([]);
+      setDuplicateIngredients([]);
       setHasAnalyzed(false);
       clearResultsSession();
 
@@ -310,6 +396,7 @@ export default function App() {
       }
     } finally {
       if (currentRequestId === analysisRequestIdRef.current) {
+        analysisAbortControllerRef.current = null;
         setIsAnalyzing(false);
       }
     }
@@ -345,6 +432,11 @@ export default function App() {
         ? "network"
         : undefined;
 
+  const resultsMedications =
+    hasAnalyzed && analyzedMedications.length >= 2
+      ? analyzedMedications
+      : selectedMedications;
+
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--egise-background)] text-[var(--egise-text)]">
       {/* Universal Navbar */}
@@ -371,6 +463,7 @@ export default function App() {
               onRemoveMedication={handleRemoveMedication}
               onClearAll={handleClearAll}
               onAnalyze={handleAnalyze}
+              onCancelAnalysis={cancelInFlightAnalysis}
               isAnalyzing={isAnalyzing}
               error={analysisError}
               hasAnalyzed={hasAnalyzed}
@@ -387,9 +480,10 @@ export default function App() {
             currentView === "matrix" ||
             currentView === "network") && (
             <ResultsPage
-              selectedMedications={selectedMedications}
+              selectedMedications={resultsMedications}
               pairResults={pairResults}
               twosidesCount={interactionResults.length}
+              duplicateIngredients={duplicateIngredients}
               onNavigate={handleNavigate}
               initialTab={resultsInitialTab}
               hasAnalyzed={hasAnalyzed}
@@ -400,9 +494,11 @@ export default function App() {
 
           {currentView === "reports" && (
             <ReportPage
-              selectedMedications={selectedMedications}
+              selectedMedications={resultsMedications}
               pairResults={pairResults}
               twosidesCount={interactionResults.length}
+              duplicateIngredients={duplicateIngredients}
+              hasAnalyzed={hasAnalyzed}
               onNavigate={handleNavigate}
             />
           )}

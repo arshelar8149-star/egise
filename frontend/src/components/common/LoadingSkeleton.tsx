@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 type LoadingSkeletonProps = {
   className?: string;
 };
@@ -11,7 +13,20 @@ export default function LoadingSkeleton({ className = "h-4 w-full" }: LoadingSke
   );
 }
 
-export function AnalysisLoadingState() {
+type AnalysisLoadingStateProps = {
+  onCancel?: () => void;
+};
+
+export function AnalysisLoadingState({ onCancel }: AnalysisLoadingStateProps) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-12 text-center shadow-lg transition-colors">
       <div className="relative mb-5 flex h-16 w-16 items-center justify-center">
@@ -40,11 +55,28 @@ export function AnalysisLoadingState() {
         and querying TWOSIDES pharmacovigilance signals...
       </p>
 
-      <div className="mt-6 flex items-center gap-2">
+      <p className="mt-3 text-xs font-medium text-[var(--egise-text-muted)]" aria-live="polite">
+        Elapsed: {elapsedSeconds}s
+        {elapsedSeconds >= 10
+          ? " · Server may be waking up or evaluating a larger regimen."
+          : ""}
+      </p>
+
+      <div className="mt-4 flex items-center gap-2">
         <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)] animate-bounce" />
         <span className="h-2 w-2 rounded-full bg-[var(--egise-secondary)] animate-bounce [animation-delay:0.2s]" />
         <span className="h-2 w-2 rounded-full bg-[var(--egise-primary)]/60 animate-bounce [animation-delay:0.4s]" />
       </div>
+
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mt-6 rounded-lg border border-[var(--egise-border)] bg-[var(--egise-background)] px-4 py-2 text-xs font-semibold text-[var(--egise-text-secondary)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
+        >
+          Cancel Analysis
+        </button>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { MIGRATION_COLLECTIONS, MigrationCollectionName } from "./backupMigrationCollections.js";
+import { MigrationCollectionName } from "./backupMigrationCollections.js";
 
 
 /**

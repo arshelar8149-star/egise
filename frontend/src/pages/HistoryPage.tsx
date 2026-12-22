@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { deleteHistoryApi, getHistoryApi } from "../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, deleteHistoryApi, getHistoryApi } from "../api/client";
 import DeleteHistoryModal from "../components/common/DeleteHistoryModal";
 import SeverityBadge from "../components/common/SeverityBadge";
 import { useAuth } from "../context/AuthContext";
@@ -8,10 +8,14 @@ import {
   getHistoryRecordDisplaySeverity,
   getHistorySeverityBreakdown,
 } from "../lib/historyPayload";
+import {
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../lib/utils";
 import type {
   ActiveView,
   HistoryRecord,
-  HistorySeverity,
   PaginatedHistoryResponse,
 } from "../types";
 
@@ -32,6 +36,7 @@ function HistoryRecordCard({
   onRequestDelete,
 }: HistoryRecordCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const summaryPanelId = `history-summary-${record._id}`;
 
   const displaySeverity = getHistoryRecordDisplaySeverity(record);
   const breakdown = getHistorySeverityBreakdown(record);
@@ -40,13 +45,20 @@ function HistoryRecordCard({
   const relativeTime = formatRelativeTime(record.createdAt);
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xs transition hover:border-[var(--egise-border-strong)] hover:shadow-sm">
+    <article
+      aria-label={`Interaction check from ${dateFormatted} with ${record.medications.length} medications, severity ${displaySeverity}`}
+      className="overflow-hidden rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] shadow-xs transition hover:border-[var(--egise-border-strong)] hover:shadow-sm"
+    >
       {/* Card Header */}
       <div className="border-b border-[var(--egise-border)] px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
+            >
               <svg
+                aria-hidden="true"
                 className="h-4 w-4"
                 fill="none"
                 viewBox="0 0 24 24"
@@ -90,19 +102,35 @@ function HistoryRecordCard({
             Medications Analyzed ({record.medications.length})
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {record.medications.map((med) => (
-              <div
-                key={med.rxNormCui}
-                className="inline-flex max-w-full flex-col rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] px-3 py-1.5 text-xs text-[var(--egise-text)] shadow-2xs"
-              >
-                <span className="font-semibold truncate">{med.name}</span>
-                {(med.genericName || med.dosageForm) && (
-                  <span className="text-xs text-[var(--egise-text-muted)] truncate">
-                    {[med.genericName, med.dosageForm].filter(Boolean).join(" • ")}
-                  </span>
-                )}
-              </div>
-            ))}
+            {record.medications.map((med, idx) => {
+              const brandState = getBrandDisplayState(med);
+              const genericProductName = getCleanGenericProductName(med.name);
+              const medKey = getMedicationSelectionKey(med);
+              return (
+                <div
+                  key={`${medKey}-${idx}`}
+                  className="inline-flex max-w-full flex-col rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] px-3 py-1.5 text-xs text-[var(--egise-text)] shadow-2xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {brandState.isIdentified ? (
+                      <span className="rounded bg-[var(--egise-primary-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--egise-primary)]">
+                        Brand: {brandState.label}
+                      </span>
+                    ) : (
+                      <span className="rounded border border-[var(--egise-border)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--egise-text-muted)]">
+                        {brandState.label}
+                      </span>
+                    )}
+                    <span className="font-semibold truncate">{genericProductName}</span>
+                  </div>
+                  {(med.genericName || med.dosageForm) && (
+                    <span className="mt-0.5 text-xs text-[var(--egise-text-muted)] truncate">
+                      {[med.genericName, med.dosageForm].filter(Boolean).join(" • ")}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -230,11 +258,15 @@ function HistoryRecordCard({
           <div className="pt-1">
             <button
               type="button"
+              aria-expanded={isExpanded}
+              aria-controls={summaryPanelId}
+              aria-label={`${isExpanded ? "Hide" : "View"} pair summaries for interaction check from ${dateFormatted}`}
               onClick={() => setIsExpanded((prev) => !prev)}
               className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[var(--egise-primary)] hover:underline"
             >
               <span>{isExpanded ? "Hide Pair Summaries" : "View Pair Summaries"}</span>
               <svg
+                aria-hidden="true"
                 className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`}
                 fill="none"
                 viewBox="0 0 24 24"
@@ -246,7 +278,12 @@ function HistoryRecordCard({
             </button>
 
             {isExpanded && (
-              <div className="mt-3 space-y-2 border-t border-[var(--egise-border)] pt-3">
+              <div
+                id={summaryPanelId}
+                role="region"
+                aria-label={`Pair summaries for interaction check from ${dateFormatted}`}
+                className="mt-3 space-y-2 border-t border-[var(--egise-border)] pt-3"
+              >
                 {record.summaryPairs.map((pair, idx) => (
                   <div
                     key={`${pair.drugA}-${pair.drugB}-${idx}`}
@@ -279,10 +316,12 @@ function HistoryRecordCard({
           <button
             type="button"
             onClick={() => onReplay(record)}
+            aria-label={`Replay analysis for interaction check from ${dateFormatted}`}
             className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--egise-primary)]/40 bg-[var(--egise-primary-soft)] px-3.5 py-2 text-xs font-bold text-[var(--egise-primary)] transition hover:bg-[var(--egise-primary)] hover:text-white dark:hover:text-slate-950"
             title="Restore medications to Analyzer for a fresh interaction analysis"
           >
             <svg
+              aria-hidden="true"
               className="h-4 w-4"
               fill="none"
               viewBox="0 0 24 24"
@@ -301,10 +340,12 @@ function HistoryRecordCard({
           <button
             type="button"
             onClick={() => onRequestDelete(record)}
+            aria-label={`Delete interaction check from ${dateFormatted}`}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--egise-border)] px-3.5 py-2 text-xs font-semibold text-[var(--egise-text-secondary)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
             title="Delete this history record"
           >
             <svg
+              aria-hidden="true"
               className="h-3.5 w-3.5"
               fill="none"
               viewBox="0 0 24 24"
@@ -341,9 +382,23 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
 
 
+  const historyAbortRef = useRef<AbortController | null>(null);
+  const historyRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      historyAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadHistory = useCallback(
     async (pageToLoad: number) => {
       if (!isAuthenticated) return;
+
+      historyAbortRef.current?.abort();
+      const controller = new AbortController();
+      historyAbortRef.current = controller;
+      const requestId = ++historyRequestIdRef.current;
 
       try {
         setIsFetching(true);
@@ -352,18 +407,38 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
         const response: PaginatedHistoryResponse = await getHistoryApi(
           pageToLoad,
           10,
+          undefined,
+          controller.signal,
         );
+
+        if (controller.signal.aborted || requestId !== historyRequestIdRef.current) {
+          return;
+        }
 
         setRecords(response.records ?? []);
         setCurrentPage(response.page);
         setTotalPages(response.totalPages);
         setTotalCount(response.total);
-      } catch {
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          requestId !== historyRequestIdRef.current ||
+          (error instanceof DOMException && error.name === "AbortError") ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          return;
+        }
         setFetchError(
           "Unable to load interaction history. Please check your connection and try again.",
         );
       } finally {
-        setIsFetching(false);
+        if (!controller.signal.aborted && requestId === historyRequestIdRef.current) {
+          historyAbortRef.current = null;
+          setIsFetching(false);
+        }
       }
     },
     [isAuthenticated],
@@ -410,9 +485,14 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
 
   if (isAuthLoading) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-[400px] items-center justify-center"
+      >
         <div className="flex flex-col items-center gap-3">
           <svg
+            aria-hidden="true"
             className="h-7 w-7 animate-spin text-[var(--egise-primary)]"
             fill="none"
             viewBox="0 0 24 24"
@@ -448,14 +528,20 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
       {/* =========================================================
           PAGE HEADER
       ========================================================== */}
-      <section className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-xs sm:p-8">
+      <section
+        aria-labelledby="history-page-heading"
+        className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-6 shadow-xs sm:p-8"
+      >
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--egise-primary)]/30 bg-[var(--egise-primary-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--egise-primary)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--egise-primary)]" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--egise-primary)]" />
               <span>Activity Log</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--egise-text)] sm:text-3xl">
+            <h1
+              id="history-page-heading"
+              className="text-2xl font-bold tracking-tight text-[var(--egise-text)] sm:text-3xl"
+            >
               Interaction History
             </h1>
             <p className="max-w-2xl text-xs text-[var(--egise-text-secondary)] sm:text-sm">
@@ -471,6 +557,7 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--egise-primary)] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:opacity-90 active:opacity-80 dark:text-slate-950 sm:text-sm"
             >
               <svg
+                aria-hidden="true"
                 className="h-4 w-4"
                 fill="none"
                 viewBox="0 0 24 24"
@@ -486,19 +573,27 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
       </section>
 
       {/* Clinical Research Notice */}
-      <div className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-3 text-xs leading-relaxed text-[var(--egise-text-secondary)] shadow-2xs">
+      <aside
+        aria-label="Clinical research notice"
+        className="rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-4 py-3 text-xs leading-relaxed text-[var(--egise-text-secondary)] shadow-2xs"
+      >
         <p>
           <strong className="font-semibold text-[var(--egise-text)]">Clinical Research Notice:</strong>{" "}
           Absence of indexed evidence does not prove that no interaction exists. Pharmacovigilance (PV) signals represent post-marketing reporting associations and do not confirm clinical interaction or causation.
         </p>
-      </div>
+      </aside>
 
       {/* =========================================================
           MAIN CONTENT AREA (LOADING, ERROR, EMPTY, OR LIST)
       ========================================================== */}
       {isFetching ? (
-        <div className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8"
+        >
           <svg
+            aria-hidden="true"
             className="h-8 w-8 animate-spin text-[var(--egise-primary)]"
             fill="none"
             viewBox="0 0 24 24"
@@ -522,7 +617,10 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
           </p>
         </div>
       ) : fetchError ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900/60 dark:bg-rose-950/20 sm:p-8">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900/60 dark:bg-rose-950/20 sm:p-8"
+        >
           <p className="text-sm font-bold text-rose-800 dark:text-rose-300">
             {fetchError}
           </p>
@@ -537,9 +635,16 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
           </div>
         </div>
       ) : records.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-10 text-center sm:p-12">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]">
+        <div
+          role="status"
+          className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-10 text-center sm:p-12"
+        >
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--egise-primary-soft)] text-[var(--egise-primary)]"
+          >
             <svg
+              aria-hidden="true"
               className="h-7 w-7"
               fill="none"
               viewBox="0 0 24 24"
@@ -571,52 +676,65 @@ export default function HistoryPage({ onNavigate, onReplay }: HistoryPageProps) 
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center justify-between text-xs text-[var(--egise-text-muted)]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between text-xs text-[var(--egise-text-muted)]"
+          >
             <span>
               Showing {records.length} of {totalCount} records
             </span>
             <span>Page {currentPage} of {totalPages}</span>
           </div>
 
-          <div className="space-y-4">
+          <div role="list" aria-label="Saved interaction history records" className="space-y-4">
             {records.map((record) => (
-              <HistoryRecordCard
-                key={record._id}
-                record={record}
-                onReplay={onReplay}
-                onRequestDelete={(rec) => {
-                  setDeleteErrorMessage(null);
-                  setRecordToDelete(rec);
-                }}
-              />
+              <div role="listitem" key={record._id}>
+                <HistoryRecordCard
+                  record={record}
+                  onReplay={onReplay}
+                  onRequestDelete={(rec) => {
+                    setDeleteErrorMessage(null);
+                    setRecordToDelete(rec);
+                  }}
+                />
+              </div>
             ))}
           </div>
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[var(--egise-border)] pt-4">
+            <nav
+              aria-label="Interaction history pagination"
+              className="flex items-center justify-between border-t border-[var(--egise-border)] pt-4"
+            >
               <button
                 type="button"
                 disabled={currentPage <= 1 || isFetching}
+                aria-label="Go to previous page of interaction history"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-3.5 py-2 text-xs font-semibold text-[var(--egise-text)] shadow-2xs transition hover:bg-[var(--egise-card-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 ← Previous
               </button>
 
-              <span className="text-xs font-medium text-[var(--egise-text-secondary)]">
+              <span
+                aria-current="page"
+                className="text-xs font-medium text-[var(--egise-text-secondary)]"
+              >
                 Page {currentPage} of {totalPages}
               </span>
 
               <button
                 type="button"
                 disabled={currentPage >= totalPages || isFetching}
+                aria-label="Go to next page of interaction history"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--egise-border)] bg-[var(--egise-card)] px-3.5 py-2 text-xs font-semibold text-[var(--egise-text)] shadow-2xs transition hover:bg-[var(--egise-card-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Next →
               </button>
-            </div>
+            </nav>
           )}
         </div>
       )}

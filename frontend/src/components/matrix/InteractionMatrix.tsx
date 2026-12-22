@@ -1,4 +1,11 @@
-import { findPairResultForPair } from "../../lib/utils";
+import { useMemo } from "react";
+import {
+  buildPairResultLookupMap,
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+  lookupPairResult,
+} from "../../lib/utils";
 import type { Medication, PairResult } from "../../types";
 import SeverityBadge from "../common/SeverityBadge";
 
@@ -17,6 +24,11 @@ export default function InteractionMatrix({
   pairResults,
   onSelectPair,
 }: InteractionMatrixProps) {
+  const pairResultLookup = useMemo(
+    () => buildPairResultLookupMap(pairResults),
+    [pairResults],
+  );
+
   if (medications.length < 2) {
     return (
       <div className="rounded-2xl border border-[var(--egise-border)] bg-[var(--egise-card)] p-8 text-center text-sm text-[var(--egise-text-secondary)]">
@@ -81,112 +93,165 @@ export default function InteractionMatrix({
 
       {/* Table Container */}
       <div className="max-h-[560px] overflow-auto p-4 [scrollbar-gutter:stable]">
-        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+        <table
+          className="w-full min-w-[640px] border-collapse text-left text-xs"
+          aria-label="Pairwise medication interaction matrix"
+        >
+          <caption className="sr-only">
+            Pairwise comparison of selected medications showing DDInter severity classifications, TWOSIDES pharmacovigilance signals, unmapped concepts, or absence of indexed evidence.
+          </caption>
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-30 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]">
+              <th
+                scope="col"
+                className="sticky left-0 top-0 z-30 border-b border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold uppercase tracking-wider text-[var(--egise-text-muted)]"
+              >
                 Medication
               </th>
 
-              {medications.map((colMed) => (
-                <th
-                  key={colMed.rxNormCui}
-                  className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
-                >
-                  <div
-                    className="mx-auto max-w-44 truncate"
-                    title={colMed.name}
-                  >
-                    {colMed.name}
-                  </div>
+              {medications.map((colMed) => {
+                const colKey = getMedicationSelectionKey(colMed);
+                const colBrand = getBrandDisplayState(colMed);
+                const colGeneric = getCleanGenericProductName(colMed.name);
+                const colTitle = colBrand.isIdentified
+                  ? `${colBrand.label} — ${colGeneric}`
+                  : colGeneric;
 
-                  <span className="mt-0.5 block font-mono text-xs text-[var(--egise-text-muted)]">
-                    CUI {colMed.rxNormCui}
-                  </span>
-                </th>
-              ))}
+                return (
+                  <th
+                    key={colKey}
+                    scope="col"
+                    className="sticky top-0 z-20 min-w-36 border-b border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-center font-bold text-[var(--egise-text)] shadow-2xs"
+                  >
+                    {colBrand.isIdentified && (
+                      <div className="mb-0.5 truncate text-[10px] font-bold text-[var(--egise-primary)]">
+                        {colBrand.label}
+                      </div>
+                    )}
+                    <div className="mx-auto max-w-44 truncate" title={colTitle}>
+                      {colGeneric}
+                    </div>
+
+                    <span className="mt-0.5 block font-mono text-xs text-[var(--egise-text-muted)]">
+                      CUI {colMed.rxNormCui}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
 
           <tbody>
-            {medications.map((rowMed) => (
-              <tr
-                key={rowMed.rxNormCui}
-                className="border-b border-[var(--egise-border)] transition-colors hover:bg-[var(--egise-card-hover)]"
-              >
-                {/* Row Header */}
-                <th className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]">
-                  <div
-                    className="max-w-48 truncate"
-                    title={rowMed.name}
+            {medications.map((rowMed) => {
+              const rowKey = getMedicationSelectionKey(rowMed);
+              const rowBrand = getBrandDisplayState(rowMed);
+              const rowGeneric = getCleanGenericProductName(rowMed.name);
+              const rowTitle = rowBrand.isIdentified
+                ? `${rowBrand.label} — ${rowGeneric}`
+                : rowGeneric;
+
+              return (
+                <tr
+                  key={rowKey}
+                  className="border-b border-[var(--egise-border)] transition-colors hover:bg-[var(--egise-card-hover)]"
+                >
+                  {/* Row Header */}
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 border-r border-[var(--egise-border)] bg-[var(--egise-card)] p-3 text-xs font-bold text-[var(--egise-text)]"
                   >
-                    {rowMed.name}
-                  </div>
+                    {rowBrand.isIdentified && (
+                      <div className="mb-0.5 truncate text-[10px] font-bold text-[var(--egise-primary)]">
+                        {rowBrand.label}
+                      </div>
+                    )}
+                    <div className="max-w-48 truncate" title={rowTitle}>
+                      {rowGeneric}
+                    </div>
 
-                  <span className="block font-mono text-xs text-[var(--egise-text-muted)]">
-                    CUI {rowMed.rxNormCui}
-                  </span>
-                </th>
+                    <span className="block font-mono text-xs text-[var(--egise-text-muted)]">
+                      CUI {rowMed.rxNormCui}
+                    </span>
+                  </th>
 
-                {/* Matrix Cells */}
-                {medications.map((colMed) => {
-                  const isDiagonal =
-                    rowMed.rxNormCui === colMed.rxNormCui;
+                  {/* Matrix Cells */}
+                  {medications.map((colMed) => {
+                    const colKey = getMedicationSelectionKey(colMed);
+                    const isDiagonal = rowKey === colKey;
 
-                  if (isDiagonal) {
+                    if (isDiagonal) {
+                      return (
+                        <td
+                          key={colKey}
+                          className="select-none bg-[var(--egise-background)] p-3 text-center text-[var(--egise-text-muted)]"
+                        >
+                          —
+                        </td>
+                      );
+                    }
+
+                    const pairResult = lookupPairResult(
+                      pairResultLookup,
+                      rowMed,
+                      colMed,
+                    );
+
+                    const ddinter = pairResult?.ddinterInteraction;
+                    const twosides = pairResult?.interaction;
+                    const isUnmapped =
+                      pairResult?.lookupStatus === "unmapped_ingredient" ||
+                      Boolean(
+                        pairResult &&
+                          (!pairResult.firstMedicationIngredients?.length ||
+                            !pairResult.secondMedicationIngredients?.length),
+                      );
+                    const cellStatusLabel = isUnmapped
+                      ? "Unmapped concept"
+                      : ddinter?.level
+                        ? `DDInter ${ddinter.level}`
+                        : twosides
+                          ? "TWOSIDES pharmacovigilance signal"
+                          : "No supported evidence identified";
+
                     return (
                       <td
-                        key={colMed.rxNormCui}
-                        className="select-none bg-[var(--egise-background)] p-3 text-center text-[var(--egise-text-muted)]"
+                        key={colKey}
+                        className="p-1.5 text-center"
                       >
-                        —
+                        {pairResult ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectPair(pairResult, rowMed, colMed)}
+                            aria-label={`View interaction evidence for ${rowGeneric} and ${colMed.name}: ${cellStatusLabel}`}
+                            className="flex w-full cursor-pointer items-center justify-center rounded-lg p-1 transition-colors hover:bg-[var(--egise-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--egise-primary)] active:scale-95"
+                          >
+                            <SeverityBadge
+                              type="combined"
+                              level={ddinter?.level}
+                              hasTwosides={Boolean(twosides)}
+                              isUnmapped={isUnmapped}
+                              size="sm"
+                              className="w-full justify-center py-1"
+                            />
+                          </button>
+                        ) : (
+                          <div className="p-1">
+                            <SeverityBadge
+                              type="combined"
+                              level={undefined}
+                              hasTwosides={false}
+                              isUnmapped={false}
+                              size="sm"
+                              className="w-full justify-center py-1 opacity-75"
+                            />
+                          </div>
+                        )}
                       </td>
                     );
-                  }
-
-                  const pairResult = findPairResultForPair(
-                    pairResults,
-                    rowMed,
-                    colMed,
-                  );
-
-                  const ddinter = pairResult?.ddinterInteraction;
-                  const twosides = pairResult?.interaction;
-
-                  return (
-                    <td
-                      key={colMed.rxNormCui}
-                      onClick={() => {
-                        if (pairResult) {
-                          onSelectPair(
-                            pairResult,
-                            rowMed,
-                            colMed,
-                          );
-                        }
-                      }}
-                      className="cursor-pointer p-2.5 text-center transition-colors hover:bg-[var(--egise-primary-soft)] active:scale-95"
-                    >
-                      <SeverityBadge
-                        type="combined"
-                        level={ddinter?.level}
-                        hasTwosides={Boolean(twosides)}
-                        isUnmapped={
-                          pairResult?.lookupStatus === "unmapped_ingredient" ||
-                          Boolean(
-                            pairResult &&
-                              (!pairResult.firstMedicationIngredients?.length ||
-                                !pairResult.secondMedicationIngredients?.length),
-                          )
-                        }
-                        size="sm"
-                        className="w-full justify-center py-1"
-                      />
-                    </td>
-                  );
                 })}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -194,6 +259,7 @@ export default function InteractionMatrix({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--egise-border)] bg-[var(--egise-background)] px-5 py-3 text-xs text-[var(--egise-text-muted)]">
         <span>
           Select a cell to view the evidence and source links for that pair.
+          TWOSIDES PV signals represent statistical reporting associations and do not establish causality.
         </span>
 
         <span>

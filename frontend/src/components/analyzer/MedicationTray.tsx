@@ -1,5 +1,10 @@
 import DosageFormVisual from "../common/DosageFormVisual";
 import { parseRxNormConcept } from "../../lib/rxNormParser";
+import {
+  getBrandDisplayState,
+  getCleanGenericProductName,
+  getMedicationSelectionKey,
+} from "../../lib/utils";
 import type { Medication } from "../../types";
 
 type MedicationTrayProps = {
@@ -65,10 +70,16 @@ export default function MedicationTray({
             }`}
           >
             {selectedMedications.map((medication, idx) => {
-              const parsed = parseRxNormConcept(medication.name);
+              const selectionKey = getMedicationSelectionKey(medication);
+              const genericProductName = getCleanGenericProductName(medication.name);
+              const brandState = getBrandDisplayState(medication);
+              const parsed = parseRxNormConcept(genericProductName);
               const dosageForm = medication.dosageForm || parsed.dosageForm;
               const route = medication.route || parsed.route;
-              const strength = medication.strength || parsed.strength;
+              const strength =
+                parsed.ingredients && parsed.ingredients.length > 1 && parsed.strength
+                  ? parsed.strength
+                  : medication.strength || parsed.strength;
               const category =
                 medication.dosageFormCategory || parsed.dosageFormCategory || "Other";
 
@@ -78,19 +89,28 @@ export default function MedicationTray({
                   : dosageForm
                 : "Dosage form not established";
 
-              // Check for combination product active ingredients in RxNorm generic name
+              const hasAssociatedBrands =
+                !brandState.isIdentified &&
+                Array.isArray(medication.brandNames) &&
+                medication.brandNames.length > 0;
+
+              // Prefer parsed combination ingredients (clean name + strength, no dosage form leak)
               const constituentIngredients =
-                medication.genericName && medication.genericName.includes(" / ")
-                  ? medication.genericName
-                      .split(" / ")
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  : [];
+                parsed.ingredients && parsed.ingredients.length > 1
+                  ? parsed.ingredients.map((ing) =>
+                      ing.strength ? `${ing.name} (${ing.strength})` : ing.name,
+                    )
+                  : medication.genericName && medication.genericName.includes(" / ")
+                    ? medication.genericName
+                        .split(" / ")
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : [];
               const isCombinationProduct = constituentIngredients.length > 1;
 
               return (
                 <div
-                  key={medication.rxNormCui}
+                  key={selectionKey}
                   className="group relative flex flex-col justify-between rounded-xl border border-[var(--egise-border)] bg-[var(--egise-background)] p-4 transition hover:border-[var(--egise-border-strong)] hover:bg-[var(--egise-card-hover)] hover:shadow-sm"
                 >
                   <div>
@@ -109,12 +129,10 @@ export default function MedicationTray({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          onRemoveMedication(medication.rxNormCui)
-                        }
+                        onClick={() => onRemoveMedication(selectionKey)}
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--egise-text-muted)] transition hover:bg-rose-50 hover:text-rose-600 active:bg-rose-100 sm:h-8 sm:w-8 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 -mr-1 -mt-1 sm:mr-0 sm:mt-0"
-                        title={`Remove ${medication.name}`}
-                        aria-label={`Remove ${medication.name}`}
+                        title={`Remove ${brandState.isIdentified ? `${brandState.label} (${genericProductName})` : genericProductName}`}
+                        aria-label={`Remove ${brandState.isIdentified ? `${brandState.label} (${genericProductName})` : genericProductName}`}
                       >
                         <svg
                           className="h-4 w-4"
@@ -132,8 +150,24 @@ export default function MedicationTray({
                       </button>
                     </div>
 
-                    <h4 className="mt-2 text-sm font-semibold leading-snug text-[var(--egise-text)] transition group-hover:text-[var(--egise-primary)] break-words">
-                      {medication.name}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      {brandState.isIdentified ? (
+                        <span className="inline-flex items-center rounded-md border border-[var(--egise-primary)]/25 bg-[var(--egise-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--egise-primary)]">
+                          Brand: {brandState.label}
+                        </span>
+                      ) : hasAssociatedBrands ? (
+                        <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-secondary)]">
+                          Generic (SCD)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-md border border-[var(--egise-border)] bg-[var(--egise-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--egise-text-muted)]">
+                          {brandState.label}
+                        </span>
+                      )}
+                    </div>
+
+                    <h4 className="mt-1.5 text-sm font-semibold leading-snug text-[var(--egise-text)] transition group-hover:text-[var(--egise-primary)] break-words">
+                      {genericProductName}
                     </h4>
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
@@ -179,7 +213,9 @@ export default function MedicationTray({
 
                   <div className="mt-3 flex items-center justify-between border-t border-[var(--egise-border)] pt-2.5 text-xs">
                     <span className="text-[var(--egise-text-muted)]">
-                      RxNorm CUI:
+                      {medication.conceptType === "SBD"
+                        ? "RxNorm SBD CUI:"
+                        : "RxNorm CUI:"}
                     </span>
 
                     <span className="font-mono font-medium text-[var(--egise-primary)]">

@@ -9,7 +9,7 @@ if (!mongoUri) {
 }
 
 async function seedClinicalExplanation(): Promise<void> {
-  await mongoose.connect(mongoUri!);
+  await mongoose.connect(mongoUri!, { autoIndex: false });
 
   await ClinicalInteractionExplanationModel.findOneAndUpdate(
     {
@@ -100,7 +100,7 @@ async function seedClinicalExplanation(): Promise<void> {
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
     },
   );
 

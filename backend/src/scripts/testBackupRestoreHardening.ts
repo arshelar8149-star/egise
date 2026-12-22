@@ -7,19 +7,15 @@ import zlib from "node:zlib";
 import {
   MIGRATION_COLLECTIONS,
   MigrationCollectionName,
-  SupportedIndexOptions,
   checkSourceCollectionsExist,
   extractSupportedIndexOptions,
   verifyIndexDefinitionsDeep,
   computeFileSha256,
   verifyGzipArchiveIntegrity,
-  parseArgs,
-  sanitizeMongoUri,
   runMigrationBackup,
 } from "./backupMigrationCollections.js";
 import {
   validateIsolatedTestTarget,
-  findArchiveFiles,
   validateArchiveChecksum,
   parseRestoreArgs,
   runMigrationRestore,
@@ -40,7 +36,7 @@ function createMockCollection(name: string, initialDocs: any[] = [], initialInde
       toArray: async () => [...indexes],
     }),
     indexes: async () => [...indexes],
-    find: (filter: any = {}) => {
+    find: () => {
       let filtered = [...docs];
       return {
         toArray: async () => filtered,
@@ -423,7 +419,7 @@ async function runAllTests(): Promise<void> {
           { name: "dailymedevidence" },
         ],
       }),
-      collection: (name: string) => {
+      collection: () => {
         return {
           countDocuments: async () => 10,
           listIndexes: () => ({ toArray: async () => [{ v: 2, key: { _id: 1 }, name: "_id_" }] }),

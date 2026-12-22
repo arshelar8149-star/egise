@@ -7,14 +7,13 @@ import {
   getDailyMedTimeoutMs,
 } from "../services/dailymedService.js";
 import {
-  sortPair,
   createNamePairKey,
   escapeRegex,
   evaluateMedicationPair,
   MAX_DDINTER_BATCH_PAIRS,
   type DDInterRecord,
 } from "../routes/interactionRoutes.js";
-import { NOT_ESTABLISHED } from "../services/interactionExplanationService.js";
+import { isFallbackAnswerText } from "../services/evidenceCategoryTypes.js";
 
 console.log("\n==================================================================");
 console.log("AEGIS PHASE 3B.2: DAILYMED RELIABILITY & DDINTER OFFLINE TEST SUITE");
@@ -205,11 +204,11 @@ const cachedEvaluation = evaluateMedicationPair({
 const explanationAnswers = (cachedEvaluation.clinicalExplanation as { answers?: Record<string, { answer?: string }> })?.answers;
 assert.ok(explanationAnswers, "Explanation answers must be generated from cached evidence");
 assert.ok(
-  explanationAnswers.mainEffect?.answer && explanationAnswers.mainEffect.answer !== NOT_ESTABLISHED,
+  explanationAnswers.mainEffect?.answer && !isFallbackAnswerText(explanationAnswers.mainEffect.answer),
   "Cached label text must populate mainEffect even without live network calls",
 );
 assert.ok(
-  explanationAnswers.monitoring?.answer && explanationAnswers.monitoring.answer !== NOT_ESTABLISHED,
+  explanationAnswers.monitoring?.answer && !isFallbackAnswerText(explanationAnswers.monitoring.answer),
   "Cached label text must populate monitoring even without live network calls",
 );
 assert.equal(

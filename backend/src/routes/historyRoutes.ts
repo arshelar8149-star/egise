@@ -16,10 +16,108 @@ const ALLOWED_SEVERITIES = [
   "Unknown",
 ] as const;
 
+const ALLOWED_PAIR_SEVERITIES = [
+  ...ALLOWED_SEVERITIES,
+  "PV Signal",
+] as const;
+
 type AllowedSeverity = (typeof ALLOWED_SEVERITIES)[number];
+type AllowedPairSeverity = (typeof ALLOWED_PAIR_SEVERITIES)[number];
 
 const MAX_PAGE_LIMIT = 50;
 const DEFAULT_PAGE_LIMIT = 10;
+const MAX_PAGE = 10_000;
+const MAX_HISTORY_MEDICATIONS = 20;
+const MAX_PAIR_COUNT = 190;
+const MAX_SUMMARY_PAIRS = 190;
+const MAX_BRAND_NAMES_PER_MED = 25;
+const MAX_ID_LENGTH = 40;
+const MAX_NAME_LENGTH = 300;
+const MAX_BRAND_LENGTH = 160;
+const MAX_FORM_LENGTH = 120;
+const MAX_SNIPPET_LENGTH = 1000;
+const OBJECT_ID_HEX_REGEX = /^[a-f\d]{24}$/i;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidObjectIdString(value: string): boolean {
+  return OBJECT_ID_HEX_REGEX.test(value);
+}
+
+function parseQueryPositiveInt(
+  raw: unknown,
+  defaultValue: number,
+  maxValue: number,
+  fieldName: string,
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: true, value: defaultValue };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: `${fieldName} must be a positive integer.` };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: `${fieldName} must be a positive integer.` };
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: `${fieldName} must be a positive integer.` };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxValue) {
+    return {
+      ok: false,
+      error: `${fieldName} must be an integer between 1 and ${maxValue}.`,
+    };
+  }
+  return { ok: true, value: parsed };
+}
+
+function parseBoundedOptionalString(
+  raw: unknown,
+  fieldName: string,
+  maxLength: number,
+): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: `${fieldName} must be a string.` };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: undefined };
+  }
+  if (trimmed.length > maxLength) {
+    return {
+      ok: false,
+      error: `${fieldName} must not exceed ${maxLength} characters.`,
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function parseStrictNonNegativeInt(
+  raw: unknown,
+  fieldName: string,
+  maxValue: number,
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (
+    typeof raw !== "number" ||
+    !Number.isFinite(raw) ||
+    !Number.isInteger(raw) ||
+    raw < 0 ||
+    raw > maxValue
+  ) {
+    return {
+      ok: false,
+      error: `${fieldName} must be an integer between 0 and ${maxValue}.`,
+    };
+  }
+  return { ok: true, value: raw };
+}
 
 /**
  * GET /api/history
@@ -32,21 +130,34 @@ historyRouter.get(
     try {
       const userId = request.user?.id;
 
-      if (!userId) {
+      if (!userId || !isValidObjectIdString(userId)) {
         return response.status(401).json({
           message: "Authentication required.",
         });
       }
 
-      const pageParam = Number(request.query.page);
-      const limitParam = Number(request.query.limit);
+      const pageParsed = parseQueryPositiveInt(
+        request.query.page,
+        1,
+        MAX_PAGE,
+        "page",
+      );
+      if (!pageParsed.ok) {
+        return response.status(400).json({ message: pageParsed.error });
+      }
 
-      const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
-      const limit =
-        Number.isInteger(limitParam) && limitParam > 0
-          ? Math.min(limitParam, MAX_PAGE_LIMIT)
-          : DEFAULT_PAGE_LIMIT;
+      const limitParsed = parseQueryPositiveInt(
+        request.query.limit,
+        DEFAULT_PAGE_LIMIT,
+        MAX_PAGE_LIMIT,
+        "limit",
+      );
+      if (!limitParsed.ok) {
+        return response.status(400).json({ message: limitParsed.error });
+      }
 
+      const page = pageParsed.value;
+      const limit = limitParsed.value;
       const skip = (page - 1) * limit;
 
       const filter = { userId: new mongoose.Types.ObjectId(userId) };
@@ -90,7 +201,7 @@ historyRouter.get(
     try {
       const userId = request.user?.id;
 
-      if (!userId) {
+      if (!userId || !isValidObjectIdString(userId)) {
         return response.status(401).json({
           message: "Authentication required.",
         });
@@ -98,7 +209,7 @@ historyRouter.get(
 
       const id = typeof request.params.id === "string" ? request.params.id : "";
 
-      if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      if (!id || !isValidObjectIdString(id)) {
         return response.status(400).json({
           message: "Invalid history record ID format.",
         });
@@ -140,9 +251,15 @@ historyRouter.post(
     try {
       const userId = request.user?.id;
 
-      if (!userId) {
+      if (!userId || !isValidObjectIdString(userId)) {
         return response.status(401).json({
           message: "Authentication required.",
+        });
+      }
+
+      if (!isPlainObject(request.body)) {
+        return response.status(400).json({
+          message: "Request body must be a JSON object.",
         });
       }
 
@@ -152,7 +269,7 @@ historyRouter.post(
         highestSeverity,
         severityCounts,
         summaryPairs,
-      } = request.body ?? {};
+      } = request.body;
 
       // Validate medications array
       if (!Array.isArray(medications) || medications.length === 0) {
@@ -161,40 +278,145 @@ historyRouter.post(
         });
       }
 
+      if (medications.length > MAX_HISTORY_MEDICATIONS) {
+        return response.status(400).json({
+          message: `No more than ${MAX_HISTORY_MEDICATIONS} medications are allowed in an interaction record.`,
+        });
+      }
+
       const cleanedMedications = [];
       for (const med of medications) {
-        if (!med || typeof med !== "object") {
+        if (!isPlainObject(med)) {
           return response.status(400).json({
             message: "Invalid medication item in list.",
           });
         }
 
-        const rxNormCui = String(med.rxNormCui ?? "").trim();
-        const name = String(med.name ?? "").trim();
+        const rxNormCuiRes = parseBoundedOptionalString(med.rxNormCui, "rxNormCui", MAX_ID_LENGTH);
+        const nameRes = parseBoundedOptionalString(med.name, "name", MAX_NAME_LENGTH);
+        if (!rxNormCuiRes.ok) return response.status(400).json({ message: rxNormCuiRes.error });
+        if (!nameRes.ok) return response.status(400).json({ message: nameRes.error });
 
-        if (!rxNormCui || !name) {
+        if (!rxNormCuiRes.value || !nameRes.value) {
           return response.status(400).json({
             message: "Each medication must include a non-empty rxNormCui and name.",
           });
         }
 
+        const rxAuiRes = parseBoundedOptionalString(med.rxAui, "rxAui", MAX_ID_LENGTH);
+        const canonicalRes = parseBoundedOptionalString(
+          med.canonicalRxNormCui,
+          "canonicalRxNormCui",
+          MAX_ID_LENGTH,
+        );
+        const selectedBrandRes = parseBoundedOptionalString(
+          med.selectedBrand,
+          "selectedBrand",
+          MAX_BRAND_LENGTH,
+        );
+        const sbdCuiRes = parseBoundedOptionalString(med.sbdRxNormCui, "sbdRxNormCui", MAX_ID_LENGTH);
+        const sbdAuiRes = parseBoundedOptionalString(med.sbdRxAui, "sbdRxAui", MAX_ID_LENGTH);
+        const scdCuiRes = parseBoundedOptionalString(med.scdRxNormCui, "scdRxNormCui", MAX_ID_LENGTH);
+        const genericNameRes = parseBoundedOptionalString(med.genericName, "genericName", MAX_NAME_LENGTH);
+        const dosageFormRes = parseBoundedOptionalString(med.dosageForm, "dosageForm", MAX_FORM_LENGTH);
+
+        for (const r of [
+          rxAuiRes,
+          canonicalRes,
+          selectedBrandRes,
+          sbdCuiRes,
+          sbdAuiRes,
+          scdCuiRes,
+          genericNameRes,
+          dosageFormRes,
+        ]) {
+          if (!r.ok) {
+            return response.status(400).json({ message: r.error });
+          }
+        }
+
+        let cleanedBrandNames: string[] | undefined;
+        if (med.brandNames !== undefined) {
+          if (!Array.isArray(med.brandNames)) {
+            return response.status(400).json({
+              message: "brandNames must be an array of strings.",
+            });
+          }
+          if (med.brandNames.length > MAX_BRAND_NAMES_PER_MED) {
+            return response.status(400).json({
+              message: `brandNames must not exceed ${MAX_BRAND_NAMES_PER_MED} entries per medication.`,
+            });
+          }
+          cleanedBrandNames = [];
+          for (const b of med.brandNames) {
+            const parsedBrand = parseBoundedOptionalString(
+              b,
+              "brandNames item",
+              MAX_BRAND_LENGTH,
+            );
+            if (!parsedBrand.ok) {
+              return response.status(400).json({ message: parsedBrand.error });
+            }
+            if (parsedBrand.value) {
+              cleanedBrandNames.push(parsedBrand.value);
+            }
+          }
+        }
+
+        if (
+          med.identifierNamespace !== undefined &&
+          med.identifierNamespace !== "rxcui" &&
+          med.identifierNamespace !== "rxaui" &&
+          med.identifierNamespace !== "unknown"
+        ) {
+          return response.status(400).json({
+            message: "identifierNamespace must be one of: rxcui, rxaui, unknown.",
+          });
+        }
+
+        if (
+          med.conceptType !== undefined &&
+          med.conceptType !== "SCD" &&
+          med.conceptType !== "SBD"
+        ) {
+          return response.status(400).json({
+            message: "conceptType must be one of: SCD, SBD.",
+          });
+        }
+
         cleanedMedications.push({
-          rxNormCui,
-          name,
-          genericName: med.genericName ? String(med.genericName).trim() : undefined,
-          dosageForm: med.dosageForm ? String(med.dosageForm).trim() : undefined,
+          rxNormCui: rxNormCuiRes.value,
+          name: nameRes.value,
+          rxAui: rxAuiRes.ok ? rxAuiRes.value : undefined,
+          canonicalRxNormCui: canonicalRes.ok ? canonicalRes.value : undefined,
+          identifierNamespace:
+            med.identifierNamespace === "rxcui" ||
+            med.identifierNamespace === "rxaui" ||
+            med.identifierNamespace === "unknown"
+              ? med.identifierNamespace
+              : undefined,
+          conceptType:
+            med.conceptType === "SCD" || med.conceptType === "SBD"
+              ? med.conceptType
+              : undefined,
+          selectedBrand: selectedBrandRes.ok ? selectedBrandRes.value : undefined,
+          brandNames: cleanedBrandNames,
+          sbdRxNormCui: sbdCuiRes.ok ? sbdCuiRes.value : undefined,
+          sbdRxAui: sbdAuiRes.ok ? sbdAuiRes.value : undefined,
+          scdRxNormCui: scdCuiRes.ok ? scdCuiRes.value : undefined,
+          genericName: genericNameRes.ok ? genericNameRes.value : undefined,
+          dosageForm: dosageFormRes.ok ? dosageFormRes.value : undefined,
         });
       }
 
       // Validate pairCount
-      const parsedPairCount = Number(pairCount);
-      if (
-        !Number.isInteger(parsedPairCount) ||
-        parsedPairCount < 0
-      ) {
-        return response.status(400).json({
-          message: "pairCount must be a non-negative integer.",
-        });
+      const pairCountRes = parseStrictNonNegativeInt(
+        pairCount,
+        "pairCount",
+        MAX_PAIR_COUNT,
+      );
+      if (!pairCountRes.ok) {
+        return response.status(400).json({ message: pairCountRes.error });
       }
 
       // Validate highestSeverity
@@ -208,58 +430,106 @@ historyRouter.post(
       }
 
       // Validate severityCounts
-      if (!severityCounts || typeof severityCounts !== "object") {
+      if (!isPlainObject(severityCounts)) {
         return response.status(400).json({
           message: "severityCounts object is required.",
         });
       }
 
-      const major = Number(severityCounts.major ?? 0);
-      const moderate = Number(severityCounts.moderate ?? 0);
-      const minor = Number(severityCounts.minor ?? 0);
-      const unknown = Number(severityCounts.unknown ?? 0);
-      const none = Number(severityCounts.none ?? 0);
+      const majorRes = parseStrictNonNegativeInt(
+        severityCounts.major === undefined ? 0 : severityCounts.major,
+        "severityCounts.major",
+        MAX_PAIR_COUNT,
+      );
+      const moderateRes = parseStrictNonNegativeInt(
+        severityCounts.moderate === undefined ? 0 : severityCounts.moderate,
+        "severityCounts.moderate",
+        MAX_PAIR_COUNT,
+      );
+      const minorRes = parseStrictNonNegativeInt(
+        severityCounts.minor === undefined ? 0 : severityCounts.minor,
+        "severityCounts.minor",
+        MAX_PAIR_COUNT,
+      );
+      const unknownRes = parseStrictNonNegativeInt(
+        severityCounts.unknown === undefined ? 0 : severityCounts.unknown,
+        "severityCounts.unknown",
+        MAX_PAIR_COUNT,
+      );
+      const noneRes = parseStrictNonNegativeInt(
+        severityCounts.none === undefined ? 0 : severityCounts.none,
+        "severityCounts.none",
+        MAX_PAIR_COUNT,
+      );
 
-      if (
-        major < 0 ||
-        moderate < 0 ||
-        minor < 0 ||
-        unknown < 0 ||
-        none < 0
-      ) {
-        return response.status(400).json({
-          message: "All severity counts must be non-negative numbers.",
-        });
-      }
+      if (!majorRes.ok) return response.status(400).json({ message: majorRes.error });
+      if (!moderateRes.ok) return response.status(400).json({ message: moderateRes.error });
+      if (!minorRes.ok) return response.status(400).json({ message: minorRes.error });
+      if (!unknownRes.ok) return response.status(400).json({ message: unknownRes.error });
+      if (!noneRes.ok) return response.status(400).json({ message: noneRes.error });
 
       const cleanedSeverityCounts = {
-        major,
-        moderate,
-        minor,
-        unknown,
-        none,
+        major: majorRes.value,
+        moderate: moderateRes.value,
+        minor: minorRes.value,
+        unknown: unknownRes.value,
+        none: noneRes.value,
       };
 
-      // Clean optional summaryPairs
+      // Validate optional summaryPairs
       const cleanedSummaryPairs = [];
-      if (Array.isArray(summaryPairs)) {
+      if (summaryPairs !== undefined) {
+        if (!Array.isArray(summaryPairs)) {
+          return response.status(400).json({
+            message: "summaryPairs must be an array.",
+          });
+        }
+        if (summaryPairs.length > MAX_SUMMARY_PAIRS) {
+          return response.status(400).json({
+            message: `summaryPairs must not exceed ${MAX_SUMMARY_PAIRS} entries.`,
+          });
+        }
         for (const pair of summaryPairs) {
-          if (
-            pair &&
-            typeof pair === "object" &&
-            typeof pair.drugA === "string" &&
-            typeof pair.drugB === "string" &&
-            typeof pair.severity === "string"
-          ) {
-            cleanedSummaryPairs.push({
-              drugA: String(pair.drugA).trim(),
-              drugB: String(pair.drugB).trim(),
-              severity: String(pair.severity).trim(),
-              mechanismSnippet: pair.mechanismSnippet
-                ? String(pair.mechanismSnippet).trim()
-                : undefined,
+          if (!isPlainObject(pair)) {
+            return response.status(400).json({
+              message: "Each summaryPairs entry must be an object.",
             });
           }
+
+          const drugARes = parseBoundedOptionalString(pair.drugA, "summaryPairs.drugA", MAX_NAME_LENGTH);
+          const drugBRes = parseBoundedOptionalString(pair.drugB, "summaryPairs.drugB", MAX_NAME_LENGTH);
+          if (!drugARes.ok) return response.status(400).json({ message: drugARes.error });
+          if (!drugBRes.ok) return response.status(400).json({ message: drugBRes.error });
+          if (!drugARes.value || !drugBRes.value) {
+            return response.status(400).json({
+              message: "Each summaryPairs entry must include non-empty drugA and drugB strings.",
+            });
+          }
+
+          if (
+            typeof pair.severity !== "string" ||
+            !ALLOWED_PAIR_SEVERITIES.includes(pair.severity.trim() as AllowedPairSeverity)
+          ) {
+            return response.status(400).json({
+              message: `summaryPairs.severity must be one of: ${ALLOWED_PAIR_SEVERITIES.join(", ")}.`,
+            });
+          }
+
+          const snippetRes = parseBoundedOptionalString(
+            pair.mechanismSnippet,
+            "summaryPairs.mechanismSnippet",
+            MAX_SNIPPET_LENGTH,
+          );
+          if (!snippetRes.ok) {
+            return response.status(400).json({ message: snippetRes.error });
+          }
+
+          cleanedSummaryPairs.push({
+            drugA: drugARes.value,
+            drugB: drugBRes.value,
+            severity: pair.severity.trim() as AllowedPairSeverity,
+            mechanismSnippet: snippetRes.value,
+          });
         }
       }
 
@@ -267,8 +537,8 @@ historyRouter.post(
       const historyRecord = await InteractionHistoryModel.create({
         userId: new mongoose.Types.ObjectId(userId),
         medications: cleanedMedications,
-        pairCount: parsedPairCount,
-        highestSeverity,
+        pairCount: pairCountRes.value,
+        highestSeverity: highestSeverity as AllowedSeverity,
         severityCounts: cleanedSeverityCounts,
         summaryPairs: cleanedSummaryPairs,
       });
@@ -297,7 +567,7 @@ historyRouter.delete(
     try {
       const userId = request.user?.id;
 
-      if (!userId) {
+      if (!userId || !isValidObjectIdString(userId)) {
         return response.status(401).json({
           message: "Authentication required.",
         });
@@ -305,7 +575,7 @@ historyRouter.delete(
 
       const id = typeof request.params.id === "string" ? request.params.id : "";
 
-      if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      if (!id || !isValidObjectIdString(id)) {
         return response.status(400).json({
           message: "Invalid history record ID format.",
         });

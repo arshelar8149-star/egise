@@ -19,6 +19,7 @@ venv/
 
 # Logs and editor files
 *.log
+.logs/
 .DS_Store
 .vscode/
 .idea/

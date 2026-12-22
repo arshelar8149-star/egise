@@ -3,9 +3,11 @@ import { Schema, model } from "mongoose";
 export type DDInterInteraction = {
   ddinterIdA: string;
   drugA: string;
+  drugANormalized?: string;
 
   ddinterIdB: string;
   drugB: string;
+  drugBNormalized?: string;
 
   level: "Minor" | "Moderate" | "Major" | "Unknown";
 
@@ -34,6 +36,12 @@ const ddinterInteractionSchema = new Schema<DDInterInteraction>(
       index: true,
     },
 
+    drugANormalized: {
+      type: String,
+      trim: true,
+      lowercase: true,
+    },
+
     ddinterIdB: {
       type: String,
       required: true,
@@ -46,6 +54,12 @@ const ddinterInteractionSchema = new Schema<DDInterInteraction>(
       required: true,
       trim: true,
       index: true,
+    },
+
+    drugBNormalized: {
+      type: String,
+      trim: true,
+      lowercase: true,
     },
 
     level: {
@@ -95,6 +109,17 @@ ddinterInteractionSchema.index(
   },
   { unique: true },
 );
+
+ddinterInteractionSchema.index({
+  isActive: 1,
+  drugANormalized: 1,
+  drugBNormalized: 1,
+});
+
+ddinterInteractionSchema.index({
+  isActive: 1,
+  drugBNormalized: 1,
+});
 
 export const DDInterInteractionModel =
   model<DDInterInteraction>(

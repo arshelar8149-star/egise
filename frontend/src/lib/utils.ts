@@ -8,7 +8,7 @@ import type {
 } from "../types";
 
 export function getApiBaseUrl(): string {
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  const envUrl = import.meta.env?.VITE_API_BASE_URL;
 
   if (typeof envUrl === "string" && envUrl.trim().length > 0) {
     return envUrl.trim().replace(/\/+$/, "");
@@ -17,7 +17,7 @@ export function getApiBaseUrl(): string {
   const hostname = window.location.hostname;
 
   if (hostname === "localhost" || hostname === "127.0.0.1") {
-    return "http://localhost:3000";
+    return "http://localhost:4010";
   }
 
   return "https://egise.onrender.com";
@@ -39,11 +39,134 @@ export function getRiskLevel(interaction?: InteractionResult): RiskLevel {
   return "Lower";
 }
 
+export function getMedicationSelectionKey(item: {
+  selectionKey?: string;
+  rxNormCui: string;
+  conceptType?: "SCD" | "SBD";
+  identifierNamespace?: string;
+  selectedBrand?: string;
+  brandName?: string;
+}): string {
+  if (item.selectionKey && item.selectionKey.trim()) {
+    return item.selectionKey.trim();
+  }
+  const brand = (item.selectedBrand ?? item.brandName ?? "").trim();
+  return `${item.conceptType ?? ""}:${item.identifierNamespace ?? "unknown"}:${item.rxNormCui}:${brand}`;
+}
+
+export function getCleanGenericProductName(name?: string | null): string {
+  const raw = String(name ?? "").trim();
+  if (!raw) return "";
+  return raw.replace(/\s*\[([^\]]+)\]\s*$/, "").trim() || raw;
+}
+
+export function getBrandDisplayState(item: {
+  selectedBrand?: string;
+  brandName?: string;
+  brandLabel?: string;
+  name?: string;
+  displayName?: string;
+}): {
+  brandName?: string;
+  label: string;
+  isIdentified: boolean;
+} {
+  const explicitBrand = String(
+    item.selectedBrand ?? item.brandName ?? item.brandLabel ?? "",
+  ).trim();
+  if (explicitBrand) {
+    return {
+      brandName: explicitBrand,
+      label: explicitBrand,
+      isIdentified: true,
+    };
+  }
+
+  const rawDisplay = String(item.displayName ?? item.name ?? "").trim();
+  const trailingMatch = rawDisplay.match(/\s*\[([^\]]+)\]\s*$/);
+  const bracketBrand = trailingMatch?.[1]?.trim();
+  if (bracketBrand) {
+    return {
+      brandName: bracketBrand,
+      label: bracketBrand,
+      isIdentified: true,
+    };
+  }
+
+  return {
+    brandName: undefined,
+    label: "Brand not identified",
+    isIdentified: false,
+  };
+}
+
+export type PairResultLookupMap = {
+  bySelectionKey: Map<string, PairResult>;
+  byCui: Map<string, PairResult>;
+};
+
+/**
+ * Pre-indexes pairResults in O(P) time for bidirectional O(1) lookup,
+ * preserving the exact selectionKey-first priority of findPairResultForPair().
+ */
+export function buildPairResultLookupMap(
+  pairResults: PairResult[],
+): PairResultLookupMap {
+  const bySelectionKey = new Map<string, PairResult>();
+  const byCui = new Map<string, PairResult>();
+
+  for (const pair of pairResults) {
+    if (pair.firstSelectionKey && pair.secondSelectionKey) {
+      const forwardKey = `${pair.firstSelectionKey}|||${pair.secondSelectionKey}`;
+      const reverseKey = `${pair.secondSelectionKey}|||${pair.firstSelectionKey}`;
+      if (!bySelectionKey.has(forwardKey)) bySelectionKey.set(forwardKey, pair);
+      if (!bySelectionKey.has(reverseKey)) bySelectionKey.set(reverseKey, pair);
+    }
+
+    const forwardCui = `${pair.firstMedicationRxNormCui}|||${pair.secondMedicationRxNormCui}`;
+    const reverseCui = `${pair.secondMedicationRxNormCui}|||${pair.firstMedicationRxNormCui}`;
+    if (!byCui.has(forwardCui)) byCui.set(forwardCui, pair);
+    if (!byCui.has(reverseCui)) byCui.set(reverseCui, pair);
+  }
+
+  return { bySelectionKey, byCui };
+}
+
+export function lookupPairResult(
+  lookupMap: PairResultLookupMap,
+  first: Medication,
+  second: Medication,
+): PairResult | undefined {
+  const firstKey = getMedicationSelectionKey(first);
+  const secondKey = getMedicationSelectionKey(second);
+  const byKey = lookupMap.bySelectionKey.get(`${firstKey}|||${secondKey}`);
+  if (byKey) {
+    return byKey;
+  }
+  return lookupMap.byCui.get(`${first.rxNormCui}|||${second.rxNormCui}`);
+}
+
 export function findPairResultForPair(
   pairResults: PairResult[],
   first: Medication,
   second: Medication,
 ): PairResult | undefined {
+  const firstKey = getMedicationSelectionKey(first);
+  const secondKey = getMedicationSelectionKey(second);
+
+  const byKey = pairResults.find(
+    (pair) =>
+      pair.firstSelectionKey &&
+      pair.secondSelectionKey &&
+      ((pair.firstSelectionKey === firstKey &&
+        pair.secondSelectionKey === secondKey) ||
+        (pair.firstSelectionKey === secondKey &&
+          pair.secondSelectionKey === firstKey)),
+  );
+  if (byKey) {
+    return byKey;
+  }
+
   return pairResults.find(
     (pair) =>
       (pair.firstMedicationRxNormCui === first.rxNormCui &&
@@ -98,4 +221,23 @@ export function getRiskLevelBadgeClass(risk: RiskLevel): string {
 
 export function cn(...classes: (string | boolean | undefined | null)[]): string {
   return classes.filter(Boolean).join(" ");
+}
+
+/**
+ * Validates that an external URL uses an explicit http: or https: protocol.
+ * Returns undefined for javascript:, data:, relative, or malformed URLs.
+ */
+export function safeHttpUrl(url?: string | null): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }

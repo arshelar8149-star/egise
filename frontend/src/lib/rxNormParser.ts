@@ -127,6 +127,11 @@ export const RXNORM_DOSE_FORMS = [
   "Pack",
 ] as const;
 
+export type ParsedIngredient = {
+  name: string;
+  strength?: string;
+};
+
 export type ParsedRxNormConcept = {
   cleanDrugName?: string;
   dosageForm?: string;
@@ -134,7 +139,60 @@ export type ParsedRxNormConcept = {
   route?: string;
   strength?: string;
   rawDoseForm?: string;
+  ingredients?: ParsedIngredient[];
 };
+
+const SINGLE_SEGMENT_STRENGTH_RE =
+  /\s+(\d+(?:\.\d+)?\s*(?:MG|ML|UNT|MEQ|ACTUAT|MCG|UG|GM|%|HR|BAU|AU|SQ-U)(?:\/(?:\d+(?:\.\d+)?\s*)?(?:ML|ACTUAT|HR|MG|GM|DOSE))?)$/i;
+
+/**
+ * Parses multi-ingredient combination products separated by " / " (preserving unit
+ * slashes like "MG/ML"). Returns undefined if not a multi-ingredient RxNorm concept.
+ */
+function parseCombinationSegments(beforeDf: string): {
+  ingredients: ParsedIngredient[];
+  combinedStrength?: string;
+} | undefined {
+  if (!/\s\/\s/.test(beforeDf)) {
+    return undefined;
+  }
+
+  const rawSegments = beforeDf
+    .split(/\s+\/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (rawSegments.length < 2) {
+    return undefined;
+  }
+
+  const ingredients: ParsedIngredient[] = [];
+  const strengths: string[] = [];
+
+  for (let i = 0; i < rawSegments.length; i++) {
+    let seg = rawSegments[i];
+    if (i === 0) {
+      seg = seg.replace(/^(?:\d+(?:\.\d+)?\s*(?:ML|L)\s+)/i, "").trim();
+    }
+    const m = seg.match(SINGLE_SEGMENT_STRENGTH_RE);
+    if (m) {
+      const ingName = seg.slice(0, m.index).trim();
+      const ingStrength = m[1].trim();
+      if (!ingName) return undefined;
+      ingredients.push({ name: ingName, strength: ingStrength });
+      strengths.push(ingStrength);
+    } else {
+      ingredients.push({ name: seg });
+    }
+  }
+
+  return {
+    ingredients,
+    combinedStrength:
+      strengths.length === rawSegments.length
+        ? strengths.join(" / ")
+        : undefined,
+  };
+}
 
 /**
  * Parses structured dosage form, route, and strength from an RxNorm SCD concept string.
@@ -301,8 +359,26 @@ export function parseRxNormConcept(displayName?: string): ParsedRxNormConcept {
     dosageForm = "Spray";
   }
 
-  // Extract Strength: token immediately preceding the RxNorm Dose Form
+  // Extract Strength: handle combination products (" / ") first so all ingredient strengths are preserved
   const beforeDf = name.slice(0, -matchedDf.length).trim();
+  const comboParsed = parseCombinationSegments(beforeDf);
+  if (comboParsed) {
+    const cleanDrugName = comboParsed.ingredients
+      .map((ing) => ing.name)
+      .join(" / ");
+    return {
+      cleanDrugName:
+        cleanDrugName.charAt(0).toUpperCase() + cleanDrugName.slice(1),
+      dosageForm,
+      dosageFormCategory,
+      route,
+      strength: comboParsed.combinedStrength,
+      rawDoseForm: matchedDf,
+      ingredients: comboParsed.ingredients,
+    };
+  }
+
+  // Single-ingredient strength: token immediately preceding the RxNorm Dose Form
   const strengthMatch = beforeDf.match(
     /((?:\d+(?:\.\d+)?\s*(?:MG|ML|UNT|MEQ|ACTUAT|MCG|UG|GM|%|HR|BAU|AU|SQ-U)(?:\/(?:\d+(?:\.\d+)?\s*)?(?:ML|ACTUAT|HR|MG|GM|DOSE))?(?:\s*\/\s*)?)+)$/i,
   );

@@ -7,7 +7,6 @@ import {
 } from "../routes/interactionRoutes.js";
 import {
   buildInteractionExplanation,
-  NOT_ESTABLISHED,
   type DailyMedRecord,
 } from "../services/interactionExplanationService.js";
 import { ALL_ANSWER_KEYS } from "../services/evidenceCategoryTypes.js";
@@ -146,7 +145,7 @@ console.log("\n[Test 2/7] Verifying Q5 combines symptoms, effects, and warning s
 
 const q5Answer = explanation.answers.symptomsAndEffects;
 assert.ok(q5Answer, "Q5 (symptomsAndEffects) must exist");
-assert.notEqual(q5Answer.answer, NOT_ESTABLISHED);
+assert.equal(q5Answer.isFallback, false);
 
 // Q5 must contain both the symptom/adverse effect finding AND the warning sign instruction
 assert.match(
@@ -241,14 +240,14 @@ const pvOnlyEvaluation = evaluateMedicationPair({
 const pvClinicalExp = pvOnlyEvaluation.clinicalExplanation as typeof explanation;
 assert.ok(pvClinicalExp, "Clinical explanation object exists for PV-only pair");
 assert.equal(
-  pvClinicalExp.answers.isInteraction.answer,
-  NOT_ESTABLISHED,
-  "PV-only signal must remain NOT_ESTABLISHED in Q1 and not claim confirmed interaction",
+  pvClinicalExp.answers.isInteraction.isFallback,
+  true,
+  "PV-only signal must remain fallback in Q1 and not claim confirmed interaction",
 );
 assert.equal(
-  pvClinicalExp.answers.severity.answer,
-  NOT_ESTABLISHED,
-  "PV-only signal must remain NOT_ESTABLISHED for clinical severity in Q2",
+  pvClinicalExp.answers.severity.isFallback,
+  true,
+  "PV-only signal must remain fallback for clinical severity in Q2",
 );
 assert.equal(
   pvClinicalExp.answers.isInteraction.answer.toLowerCase().startsWith("yes"),
@@ -370,17 +369,23 @@ const noEvidenceExplanation = buildInteractionExplanation(
 
 for (const key of ALL_ANSWER_KEYS) {
   assert.equal(
-    noEvidenceExplanation.answers[key].answer,
-    NOT_ESTABLISHED,
-    `${key} must be NOT_ESTABLISHED when no evidence exists`,
+    noEvidenceExplanation.answers[key].isFallback,
+    true,
+    `${key} must be marked as informational fallback when no evidence exists`,
   );
+  assert.equal(noEvidenceExplanation.answers[key].evidenceScope, "not_reported");
   assert.deepEqual(noEvidenceExplanation.answers[key].evidence, []);
 }
 
-assert.equal(
-  noEvidenceExplanation.answers.isInteraction.answer.toLowerCase().includes("no interaction"),
-  false,
-  "Missing evidence must not claim confident 'No interaction' (must adhere to uncertainty semantics)",
+assert.match(
+  noEvidenceExplanation.answers.isInteraction.answer,
+  /does not prove that no interaction exists/i,
+  "Missing evidence must explicitly communicate uncertainty rather than claiming safety",
+);
+assert.doesNotMatch(
+  noEvidenceExplanation.answers.isInteraction.answer,
+  /^\s*(?:yes|no[,.\s]+(?:there is )?no interaction)/i,
+  "Missing evidence must not claim confident 'Yes' or 'No interaction'",
 );
 
 console.log("  ✓ Test 6 Passed: Unmapped medications and empty evidence handled safely; missing evidence never produces false 'No interaction' certainty.");

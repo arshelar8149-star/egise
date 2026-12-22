@@ -10,6 +10,7 @@ type AnalyzerPageProps = {
   onRemoveMedication: (rxNormCui: string) => void;
   onClearAll: () => void;
   onAnalyze: () => void;
+  onCancelAnalysis?: () => void;
   isAnalyzing: boolean;
   error: string | null;
   hasAnalyzed: boolean;
@@ -23,6 +24,7 @@ export default function AnalyzerPage({
   onRemoveMedication,
   onClearAll,
   onAnalyze,
+  onCancelAnalysis,
   isAnalyzing,
   error,
   hasAnalyzed,
@@ -243,7 +245,7 @@ export default function AnalyzerPage({
           </div>
 
           {/* Loading Animation */}
-          {isAnalyzing && <AnalysisLoadingState />}
+          {isAnalyzing && <AnalysisLoadingState onCancel={onCancelAnalysis} />}
         </div>
       </div>
     </div>

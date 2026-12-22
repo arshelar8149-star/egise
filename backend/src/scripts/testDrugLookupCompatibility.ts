@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import mongoose from "mongoose";
 import { connectToDatabase } from "../database.js";
-import { DrugModel } from "../models/drug.js";
 import drugRouter from "../routes/drugRoutes.js";
 
 interface DrugDetailsResponse {
@@ -58,7 +57,6 @@ export async function runDrugLookupCompatibilityTests(): Promise<void> {
   console.info(`  Available indexes on 'drugs': [${indexKeys.join(" | ")}]`);
 
   const hasRxNormCuiIndex = indexes.some((idx) => idx.key && "rxNormCui" in idx.key);
-  const hasRxAuiIndex = indexes.some((idx) => idx.key && "rxAui" in idx.key);
 
   assert.ok(hasRxNormCuiIndex, "Index on 'rxNormCui' must exist on 'drugs' collection.");
   console.info("  ✓ Index on 'rxNormCui' confirmed.");

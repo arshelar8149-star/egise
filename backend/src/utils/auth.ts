@@ -2,6 +2,16 @@ import bcrypt from "bcryptjs";
 import jwt, { SignOptions } from "jsonwebtoken";
 
 const SALT_ROUNDS = 10;
+const JWT_ALGORITHM = "HS256" as const;
+const JWT_ISSUER = "egise-backend";
+const JWT_AUDIENCE = "egise-client";
+export const MIN_JWT_SECRET_LENGTH = 32;
+const DISALLOWED_JWT_SECRETS = new Set([
+  "secret",
+  "changeme",
+  "your_jwt_secret_key_here",
+  "replace_with_a_strong_secret",
+]);
 
 export interface AuthTokenPayload {
   userId: string;
@@ -24,9 +34,17 @@ export function getPasswordByteLength(password: string): number {
 }
 
 export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || !secret.trim()) {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
     throw new Error("JWT_SECRET environment variable is not configured.");
+  }
+  if (
+    secret.length < MIN_JWT_SECRET_LENGTH ||
+    DISALLOWED_JWT_SECRETS.has(secret.toLowerCase())
+  ) {
+    throw new Error(
+      `JWT_SECRET must be a non-placeholder secret of at least ${MIN_JWT_SECRET_LENGTH} characters.`,
+    );
   }
   return secret;
 }
@@ -56,6 +74,9 @@ export function signToken(payload: AuthTokenPayload): string {
   const secret = getJwtSecret();
   const expiresIn = getJwtExpiresIn();
   const options: SignOptions = {
+    algorithm: JWT_ALGORITHM,
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
     expiresIn: expiresIn as SignOptions["expiresIn"],
   };
   return jwt.sign(payload, secret, options);
@@ -63,7 +84,11 @@ export function signToken(payload: AuthTokenPayload): string {
 
 export function verifyToken(token: string): AuthTokenPayload {
   const secret = getJwtSecret();
-  const decoded = jwt.verify(token, secret);
+  const decoded = jwt.verify(token, secret, {
+    algorithms: [JWT_ALGORITHM],
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+  });
 
   if (
     typeof decoded === "object" &&
@@ -71,10 +96,12 @@ export function verifyToken(token: string): AuthTokenPayload {
     "userId" in decoded &&
     "email" in decoded
   ) {
-    return {
-      userId: String((decoded as { userId: unknown }).userId),
-      email: String((decoded as { email: unknown }).email),
-    };
+    const userId = String((decoded as { userId: unknown }).userId);
+    const email = String((decoded as { email: unknown }).email);
+    if (!/^[0-9a-fA-F]{24}$/.test(userId) || !email.trim()) {
+      throw new Error("Invalid token payload structure.");
+    }
+    return { userId, email };
   }
 
   throw new Error("Invalid token payload structure.");

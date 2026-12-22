@@ -7,7 +7,6 @@ import {
 } from "../backend/src/routes/interactionRoutes.js";
 import {
   buildInteractionExplanation,
-  NOT_ESTABLISHED,
   type DailyMedRecord,
 } from "../backend/src/services/interactionExplanationService.js";
 import {
@@ -150,10 +149,10 @@ const longExp = buildInteractionExplanation(
   ]),
 );
 
-assert.notEqual(
-  longExp.answers.monitoring.answer,
-  NOT_ESTABLISHED,
-  "Detailed monitoring statement >320 characters must NOT be dropped as NOT_ESTABLISHED",
+assert.equal(
+  longExp.answers.monitoring.isFallback,
+  false,
+  "Detailed monitoring statement >320 characters must NOT be dropped as fallback",
 );
 assert.match(
   longExp.answers.monitoring.answer,
@@ -419,8 +418,8 @@ const pvSignalEval = evaluateMedicationPair({
 assert.ok(pvSignalEval.interaction, "PV signal attached to interaction field");
 assert.equal(pvSignalEval.ddinterInteraction, undefined, "PV-only pair has no DDInter interaction");
 const pvAnswers = (pvSignalEval.clinicalExplanation as any).answers;
-assert.equal(pvAnswers.isInteraction.answer, NOT_ESTABLISHED);
-assert.equal(pvAnswers.severity.answer, NOT_ESTABLISHED);
+assert.equal(pvAnswers.isInteraction.isFallback, true);
+assert.equal(pvAnswers.severity.isFallback, true);
 assert.equal(
   pvAnswers.isInteraction.answer.toLowerCase().startsWith("yes"),
   false,
